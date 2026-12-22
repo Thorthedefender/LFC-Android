@@ -11,7 +11,8 @@ from build import build,java_compiler
 def run(candidate,staff_package,web_package):
     pin=json.loads((ROOT/"config/website-public-pin.json").read_text())
     assert sha256(web_package.read_bytes()).hexdigest()==pin["artifact_sha256"]
-    assert sha256(staff_package.read_bytes()).hexdigest()=="e59bd81360952dfe3a89be39c65c58bea09fcc91f5f9b3bab136dea9509c20a6"
+    staff_pin=json.loads((ROOT/"config/staff-public-pin.json").read_text())
+    assert sha256(staff_package.read_bytes()).hexdigest()==staff_pin["artifact_sha256"]
     with ZipFile(web_package) as z:
         raw=z.read("website/integration/public-content-v1.json")
         assert raw==(ROOT/"config/website-public-content-v1.json").read_bytes() and sha256(raw).hexdigest()==pin["contract_sha256"]

@@ -1,8 +1,8 @@
 {
-  "artifact_sha256": "0144b25dbd46b14c084a4c6ca9c3e517bb86c97d4c811cbb7c42c904c3e0ca31",
+  "artifact_sha256": "121090677a94c876ce912bb7b00bf3c48837ca26ddf8498786181bf842b4de2a",
   "contract_sha256": "ed1dda1861e1e0e99bc82ac53997276ac24447a03e873e72b0b543cd5b7f2204",
   "provider": "LFC-Staff-System",
-  "source_commit": "8636d7d5d333f34a982d81d04c0041a4b23bd908",
+  "source_commit": "9be718f7d50cde3bd4dfd7c341c6ac1039506dc8",
   "status": "development-only",
-  "version": "0.1.0-dev.16"
+  "version": "0.1.0-dev.18"
 }

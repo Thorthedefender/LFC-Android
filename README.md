@@ -31,3 +31,5 @@ Portable public navigation and font/width lifecycle checks, native layout source
 - [007 public in-app notices](docs/transactions/007-PUBLIC_NOTICES.md) has local optional news preference and read tracking, no push or protected mode. Remaining attendee/staff functions and notification transport require owner audience/policy decision.
 
 - [011 disposable test APK signing](docs/transactions/011-TEST_DISTRIBUTION.md): actual SDK output and official apksigner v2 verification using a newly generated disposable key; no official signature, device installation or update claim. Protected audience and notification delivery remain gated.
+
+- [011.01 current provider compatibility](docs/transactions/011.01-FINAL_COMPATIBILITY.md): exact Staff dev.18 and Website dev.15 public contracts and actual TLS revalidation. Runtime dev.7 unchanged.
