@@ -23,7 +23,7 @@ public final class PublicTransport {
     public Object get(String path) throws IOException {return Json.parse(getBytes(path));}
 
     public byte[] getBytes(String path) throws IOException {
-        if(path==null||!path.matches("/public/v1/events/[a-f0-9-]{36}/(program|vendors)"))throw new IllegalArgumentException("Invalid public route");
+        if(path==null||!(path.matches("/public/v1/events/[a-f0-9-]{36}/(program|vendors)")||path.matches("/public/v1/orgs/[a-f0-9-]{36}/events/[a-f0-9-]{36}/content")))throw new IllegalArgumentException("Invalid public route");
         HttpsURLConnection conn=(HttpsURLConnection)origin.resolve(path).toURL().openConnection();
         conn.setSSLSocketFactory(context.getSocketFactory());
         // Keep default strict HTTPS hostname verification.

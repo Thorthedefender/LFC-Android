@@ -1,5 +1,8 @@
 """Build deterministic portable Java archive, or unsigned Android SDK APK."""
 import argparse
+import base64
+import json
+import re
 import hashlib
 from io import BytesIO
 from pathlib import Path
@@ -29,18 +32,18 @@ def java_compiler():
     return [java,"-m","jdk.compiler/com.sun.tools.javac.Main"]
 
 
-def build(candidate,out,mode,android_sdk=None,build_tools=None):
+def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None):
     pin=parse_pin((ROOT/"config/foundation-pin.json").read_bytes(),"LFC-Android")
     artifacts=verify_pin(candidate.absolute(),pin)
     out=out.absolute();out.mkdir(parents=True,exist_ok=True)
-    target=out/("lfc-android-0.1.0-dev.4-unsigned.apk" if mode=="apk" else "lfc-android-portable-0.1.0-dev.4.jar")
+    target=out/("lfc-android-0.1.0-dev.5-unsigned.apk" if mode=="apk" else "lfc-android-portable-0.1.0-dev.5.jar")
     if target.exists():raise ValueError("Use empty output directory")
     with tempfile.TemporaryDirectory(prefix="lfc-android-build-") as temp:
         work=Path(temp);upstream=work/"lfc/presentation/PublicView.java";upstream.parent.mkdir(parents=True)
         with ZipFile(BytesIO(artifacts[pin["artifacts"][1]["name"]])) as archive:
             upstream.write_bytes(archive.read("native/android/lfc/presentation/PublicView.java"))
         classes=work/"classes";classes.mkdir()
-        sources=[str(upstream),str(ROOT/"src/main/java/lfc/android/AppConfig.java"),str(ROOT/"src/main/java/lfc/android/PublicApplication.java"),str(ROOT/"src/main/java/lfc/android/MobileShell.java"),str(ROOT/"src/main/java/lfc/android/ScheduleContent.java")]
+        sources=[str(upstream),str(ROOT/"src/main/java/lfc/android/AppConfig.java"),str(ROOT/"src/main/java/lfc/android/PublicApplication.java"),str(ROOT/"src/main/java/lfc/android/MobileShell.java"),str(ROOT/"src/main/java/lfc/android/ScheduleContent.java"),str(ROOT/"src/main/java/lfc/android/EditorialContent.java"),str(ROOT/"src/main/java/lfc/android/PublicFeed.java")]
         sources.extend(str(p) for p in sorted((ROOT/"src/main/java/lfc/android/api").glob("*.java")))
         if mode=="portable":
             sources.append(str(ROOT/"src/portable/java/lfc/android/PortableMain.java"))
@@ -57,6 +60,21 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None):
                 raise ValueError("Required Android SDK build tool unavailable: "+name)
             if not android_jar.is_file():raise ValueError("Android API 35 platform unavailable")
             sources.append(str(ROOT/"src/main/java/lfc/android/MainActivity.java"))
+            config=work/"FixtureFeedConfig.java"
+            args=None
+            if test_feed is not None:
+                raw=json.loads(test_feed.read_text())
+                if set(raw)!={"staff_origin","website_origin","org_id","event_id","test_ca_file"}:raise ValueError("Invalid test feed fields")
+                for k in ("staff_origin","website_origin"):
+                    if not re.fullmatch(r"https://127\.0\.0\.1:[0-9]{1,5}",raw[k]) or not 1<=int(raw[k].rsplit(":",1)[1])<=65535:raise ValueError("Loopback TLS only")
+                for k in ("org_id","event_id"):
+                    if not re.fullmatch(r"[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}",raw[k]):raise ValueError("Invalid event")
+                cert=Path(raw["test_ca_file"]).read_bytes()
+                if not 1<=len(cert)<=16000 or b"PRIVATE KEY" in cert:raise ValueError("Only public test CA certificate")
+                args=[raw["staff_origin"],raw["website_origin"],raw["org_id"],raw["event_id"],base64.b64encode(cert).decode()]
+            expression="null" if args is None else "new PublicFeed("+",".join(json.dumps(a) for a in args)+")"
+            config.write_text("package lfc.android; final class FixtureFeedConfig { static PublicFeed open() throws Exception { return "+expression+"; } }")
+            sources.append(str(config))
             subprocess.run([*java_compiler(),"-source","8","-target","8","-bootclasspath",str(android_jar),"-d",str(classes),*sources],check=True,timeout=120)
             compiled=work/"classes.jar";jar_classes(classes,compiled)
             dex=work/"dex";dex.mkdir()
@@ -82,5 +100,5 @@ if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--candidate",required=True,type=Path);p.add_argument("--output-dir",required=True,type=Path)
     p.add_argument("--mode",choices=("portable","apk"),required=True)
-    p.add_argument("--android-sdk",type=Path);p.add_argument("--build-tools")
-    a=p.parse_args();build(a.candidate,a.output_dir,a.mode,a.android_sdk,a.build_tools)
+    p.add_argument("--android-sdk",type=Path);p.add_argument("--build-tools");p.add_argument("--test-feed",type=Path)
+    a=p.parse_args();build(a.candidate,a.output_dir,a.mode,a.android_sdk,a.build_tools,a.test_feed)
