@@ -16,7 +16,7 @@ from consume_pin import parse_pin,verify_pin
 ROOT=Path(__file__).resolve().parents[1]
 
 
-def jar_classes(directory,target,notice=None):
+def jar_classes(directory,target,notice=None,decoder_notice=None):
     with ZipFile(target,"x") as archive:
         for path in sorted(directory.rglob("*.class")):
             info=ZipInfo(path.relative_to(directory).as_posix(),(1980,1,1,0,0,0))
@@ -25,6 +25,9 @@ def jar_classes(directory,target,notice=None):
         if notice is not None:
             info=ZipInfo("META-INF/LICENSE-NAYUKI.txt",(1980,1,1,0,0,0));info.compress_type=ZIP_STORED;info.create_system=3;info.external_attr=0o100644<<16
             archive.writestr(info,notice)
+        if decoder_notice is not None:
+            info=ZipInfo("META-INF/LICENSE-ZXING.txt",(1980,1,1,0,0,0));info.compress_type=ZIP_STORED;info.create_system=3;info.external_attr=0o100644<<16
+            archive.writestr(info,decoder_notice)
 
 
 def java_compiler():
@@ -35,11 +38,11 @@ def java_compiler():
     return [java,"-m","jdk.compiler/com.sun.tools.javac.Main"]
 
 
-def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,test_attendee=None,test_staff=None):
+def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,test_attendee=None,test_staff=None,decoder_jar=None):
     pin=parse_pin((ROOT/"config/foundation-pin.json").read_bytes(),"LFC-Android")
     artifacts=verify_pin(candidate.absolute(),pin)
     out=out.absolute();out.mkdir(parents=True,exist_ok=True)
-    target=out/("lfc-android-0.1.0-dev.11-unsigned.apk" if mode=="apk" else "lfc-android-portable-0.1.0-dev.11.jar")
+    target=out/("lfc-android-0.1.0-dev.12-unsigned.apk" if mode=="apk" else "lfc-android-portable-0.1.0-dev.12.jar")
     if target.exists():raise ValueError("Use empty output directory")
     with tempfile.TemporaryDirectory(prefix="lfc-android-build-") as temp:
         work=Path(temp);upstream=work/"lfc/presentation/PublicView.java";upstream.parent.mkdir(parents=True)
@@ -50,6 +53,18 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
         qrroot=ROOT/"src/third_party/java/io/nayuki/qrcodegen"
         qrfiles=sorted(qrroot.glob("*.java"))
         if {p.name for p in qrfiles}!=set(qrpin["files"]) or any(hashlib.sha256(p.read_bytes()).hexdigest()!=qrpin["files"][p.name] for p in qrfiles):raise ValueError("QR encoder pin mismatch")
+        decoder_pin=json.loads((ROOT/"config/camera-decoder-pin.json").read_text())
+        decoder_path=decoder_jar or (Path(os.environ["LFC_ZXING_CORE_JAR"]) if "LFC_ZXING_CORE_JAR" in os.environ else None)
+        if decoder_path is None:raise ValueError("Explicit verified ZXing core 3.5.3 JAR required")
+        encoded=Path(decoder_path).read_bytes()
+        if hashlib.sha256(encoded).hexdigest()!=decoder_pin["sha256"]:raise ValueError("Decoder artifact pin mismatch")
+        decoder_notice=(ROOT/"third_party/zxing/LICENSE.txt").read_bytes()
+        if hashlib.sha256(decoder_notice).hexdigest()!=decoder_pin["license_sha256"]:raise ValueError("Decoder license pin mismatch")
+        with ZipFile(BytesIO(encoded)) as decoder:
+            for item in decoder.infolist():
+                if not re.fullmatch(r"com/google/zxing/[A-Za-z0-9_$/]+\.class",item.filename):continue
+                if item.file_size>262144:raise ValueError("Invalid decoder class")
+                dest=classes/item.filename;dest.parent.mkdir(parents=True,exist_ok=True);dest.write_bytes(decoder.read(item))
         notice=(qrroot/"QrCode.java").read_bytes().split(b"*/",1)[0]+b"*/\n"
         if mode=="portable":
             subprocess.run([*java_compiler(),"-source","8","-target","8","-Xlint:none","-d",str(classes),*(str(p) for p in qrfiles)],check=True,timeout=120)
@@ -58,7 +73,7 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
         if mode=="portable":
             sources.append(str(ROOT/"src/portable/java/lfc/android/PortableMain.java"))
             subprocess.run([*java_compiler(),"-source","8","-target","8","-Xlint:all,-options","-Werror","-cp",str(classes),"-d",str(classes),*sources],check=True,timeout=120)
-            jar_classes(classes,target,notice)
+            jar_classes(classes,target,notice,decoder_notice)
         else:
             if android_sdk is None or build_tools is None:raise ValueError("Explicit Android SDK and build-tools version required")
             android_jar=android_sdk.resolve()/"platforms/android-35/android.jar"
@@ -117,7 +132,7 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
                     "new java.util.function.LongSupplier(){public long getAsLong(){return base+(android.os.SystemClock.elapsedRealtime()-start)/1000L;}});")
             attendee_config.write_text("package lfc.android; final class FixtureAttendeeConfig { static boolean enabled(){return "+str(attendee_args is not None).lower()+";} static boolean badgeEnabled(){return "+str(badge_args is not None).lower()+";} static lfc.android.api.AttendeeClient open() throws Exception {return "+attendee_expression+";} static lfc.android.api.BadgeDisplay badge() throws Exception {"+badge_expression+"} }")
             sources.append(str(attendee_config))
-            sources.extend(str(ROOT/"src/main/java/lfc/android"/name) for name in ("StaffActivity.java","StaffDeviceStore.java"))
+            sources.extend(str(ROOT/"src/main/java/lfc/android"/name) for name in ("StaffActivity.java","StaffDeviceStore.java","StaffCamera.java"))
             native_staff_config=work/"FixtureStaffConfig.java"
             staff_args=None
             if test_staff is not None:
@@ -142,7 +157,10 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
             dex=work/"dex";dex.mkdir()
             subprocess.run([tool("d8"),"--min-api","26","--lib",str(android_jar),"--output",str(dex),str(compiled)],check=True,timeout=120)
             resources=work/"resources.apk"
-            subprocess.run([tool("aapt2"),"link","-o",str(resources),"-I",str(android_jar),"--manifest",str(ROOT/"src/main/AndroidManifest.xml")],check=True,timeout=120)
+            manifest=work/"AndroidManifest.xml";manifest_raw=(ROOT/"src/main/AndroidManifest.xml").read_text()
+            if test_staff is None:manifest_raw="\n".join(line for line in manifest_raw.splitlines() if "android.permission.CAMERA" not in line and "android.hardware.camera.any" not in line)+"\n"
+            manifest.write_text(manifest_raw)
+            subprocess.run([tool("aapt2"),"link","-o",str(resources),"-I",str(android_jar),"--manifest",str(manifest)],check=True,timeout=120)
             unaligned=work/"unaligned.apk"
             with ZipFile(resources) as src,ZipFile(unaligned,"x") as dst:
                 for info in sorted(src.infolist(),key=lambda item:item.filename):
@@ -150,6 +168,7 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
                     dst.writestr(normalized,src.read(info))
                 notice_info=ZipInfo("assets/third-party-qr-license.txt",(1980,1,1,0,0,0));notice_info.compress_type=ZIP_STORED
                 dst.writestr(notice_info,notice)
+                zxing_info=ZipInfo("assets/third-party-zxing-license.txt",(1980,1,1,0,0,0));zxing_info.compress_type=ZIP_STORED;dst.writestr(zxing_info,decoder_notice)
                 for path in sorted(dex.glob("classes*.dex")):
                     info=ZipInfo(path.name,(1980,1,1,0,0,0));info.compress_type=ZIP_STORED
                     dst.writestr(info,path.read_bytes())
@@ -164,5 +183,5 @@ if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--candidate",required=True,type=Path);p.add_argument("--output-dir",required=True,type=Path)
     p.add_argument("--mode",choices=("portable","apk"),required=True)
-    p.add_argument("--android-sdk",type=Path);p.add_argument("--build-tools");p.add_argument("--test-feed",type=Path);p.add_argument("--test-attendee",type=Path);p.add_argument("--test-staff",type=Path)
-    a=p.parse_args();build(a.candidate,a.output_dir,a.mode,a.android_sdk,a.build_tools,a.test_feed,a.test_attendee,a.test_staff)
+    p.add_argument("--android-sdk",type=Path);p.add_argument("--build-tools");p.add_argument("--test-feed",type=Path);p.add_argument("--test-attendee",type=Path);p.add_argument("--test-staff",type=Path);p.add_argument("--decoder-jar",type=Path)
+    a=p.parse_args();build(a.candidate,a.output_dir,a.mode,a.android_sdk,a.build_tools,a.test_feed,a.test_attendee,a.test_staff,a.decoder_jar)

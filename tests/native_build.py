@@ -16,9 +16,9 @@ def run(candidate,sdk):
         subprocess.run([str(tools/"zipalign"),"-c","4",str(a)],check=True,timeout=15)
         output=subprocess.check_output([str(tools/"aapt2"),"dump","badging",str(a)],text=True,timeout=15)
         assert "package: name='lfc.android'" in output and "minSdkVersion:'26'" in output
-        assert "targetSdkVersion:'35'" in output and "android.permission.INTERNET" in output
+        assert "targetSdkVersion:'35'" in output and "android.permission.INTERNET" in output and "android.permission.CAMERA" not in output
         with ZipFile(a) as archive:
-            assert archive.read("classes.dex").startswith(b"dex\n") and b"Project Nayuki" in archive.read("assets/third-party-qr-license.txt")
+            assert archive.read("classes.dex").startswith(b"dex\n") and b"Project Nayuki" in archive.read("assets/third-party-qr-license.txt") and b"Apache License" in archive.read("assets/third-party-zxing-license.txt")
             assert not any(n.startswith("META-INF/") for n in archive.namelist())
         cert,key=root/"cert.pem",root/"key.pem"
         subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-sha256","-nodes","-keyout",str(key),"-out",str(cert),"-days","1","-subj","/CN=synthetic-android","-addext","subjectAltName=IP:127.0.0.1"],check=True,capture_output=True,timeout=20)
@@ -53,9 +53,9 @@ def run(candidate,sdk):
         assert staffhash not in (h,h3,h4)
         subprocess.run([str(tools/"zipalign"),"-c","4",str(apk)],check=True,timeout=15)
         with ZipFile(apk) as archive:
-            dex=archive.read("classes.dex");assert b"StaffActivity" in dex and b"StaffDeviceStore" in dex and b"https://127.0.0.1:18084" in dex
+            dex=archive.read("classes.dex");assert b"StaffCamera" in dex and b"CameraCredential" in dex and b"StaffActivity" in dex and b"StaffDeviceStore" in dex and b"https://127.0.0.1:18084" in dex
         manifest=subprocess.check_output([str(tools/"aapt2"),"dump","xmltree","--file","AndroidManifest.xml",str(apk)],text=True,timeout=15)
-        assert ".StaffActivity" in manifest and "android:exported" in manifest
+        assert ".StaffActivity" in manifest and "android:exported" in manifest and "android.permission.CAMERA" in manifest and "android.hardware.camera.any" in manifest
         staff.write_text(json.dumps({**staff_raw,"staff_proof":"prohibited"}))
         try:build(candidate,root/"bad-staff","apk",sdk,"35.0.0",None,None,staff)
         except ValueError:pass

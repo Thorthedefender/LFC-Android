@@ -35,6 +35,9 @@ public final class StaffActivity extends Activity {
     private LongSupplier clock;
     private LinearLayout content;
     private EditText staffProof,regProof,credential;
+    private Button cameraButton;
+    private android.view.TextureView cameraView;
+    private StaffCamera camera;
     private TextView status,dashboard,queueState;
     private Spinner shifts;
     private Button connect,refreshShifts,shiftApply,scan,enroll,lease,pending,sync,revoke,discard,exit;
@@ -54,14 +57,16 @@ public final class StaffActivity extends Activity {
         regProof=input("Synthetic Reg staff proof",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD,4096);
         connect=button("Verify staff session");dashboard=label("",16);refreshShifts=button("Load scoped shifts");shifts=new Spinner(this);
         shifts.setSaveEnabled(false);shifts.setContentDescription("Available assigned-scope shifts");shiftApply=button("Request selected shift");
-        credential=input("Signed badge from test scanner or manual input",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,2048);
+        credential=input("Signed badge from camera, test scanner or manual input",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD,2048);
+        cameraButton=button("Open test camera");
         scan=button("Online check-in");enroll=button("Enroll test device");lease=button("Get new five-minute offline lease");pending=button("Queue offline scan — pending only");
         sync=button("Reconcile pending scans");revoke=button("Revoke this test device");discard=button("Remove settled local queue");queueState=label("",16);
         status=label("Enter synthetic proofs.",16);status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);exit=button("Sign out and return to public information");
-        for(View v:new View[]{staffProof,regProof,connect,dashboard,refreshShifts,shifts,shiftApply,credential,scan,enroll,lease,pending,sync,revoke,discard,queueState,status,exit})content.addView(v);
+        for(View v:new View[]{staffProof,regProof,connect,dashboard,refreshShifts,shifts,shiftApply,cameraButton,credential,scan,enroll,lease,pending,sync,revoke,discard,queueState,status,exit})content.addView(v);
         connect.setOnClickListener(new View.OnClickListener(){public void onClick(View v){connect();}});
         refreshShifts.setOnClickListener(new View.OnClickListener(){public void onClick(View v){shifts();}});
         shiftApply.setOnClickListener(new View.OnClickListener(){public void onClick(View v){apply();}});
+        cameraButton.setOnClickListener(new View.OnClickListener(){public void onClick(View v){toggleCamera();}});
         scan.setOnClickListener(new View.OnClickListener(){public void onClick(View v){online();}});
         enroll.setOnClickListener(new View.OnClickListener(){public void onClick(View v){enroll();}});
         lease.setOnClickListener(new View.OnClickListener(){public void onClick(View v){lease();}});
@@ -87,15 +92,16 @@ public final class StaffActivity extends Activity {
     private void controls(){
         boolean idle=active&&!busy;connect.setEnabled(idle&&!connected);staffProof.setEnabled(idle&&!connected);regProof.setEnabled(idle&&!connected);
         refreshShifts.setEnabled(idle&&connected);shifts.setEnabled(idle&&connected);shiftApply.setEnabled(idle&&connected&&shifts.getSelectedItem()!=null);
-        credential.setEnabled(idle&&connected&&!onlineUnknown);scan.setEnabled(idle&&connected);enroll.setEnabled(idle&&connected&&device!=null);
-        lease.setEnabled(idle&&connected&&device!=null&&!cached);pending.setEnabled(idle&&connected&&canScan&&!onlineUnknown);
+        cameraButton.setEnabled(idle&&connected&&!onlineUnknown);
+        credential.setEnabled(idle&&connected&&!onlineUnknown&&camera==null);scan.setEnabled(idle&&connected&&camera==null);enroll.setEnabled(idle&&connected&&device!=null);
+        lease.setEnabled(idle&&connected&&device!=null&&!cached);pending.setEnabled(idle&&connected&&canScan&&!onlineUnknown&&camera==null);
         sync.setEnabled(idle&&connected&&hasPending);revoke.setEnabled(idle&&connected&&device!=null);
         discard.setEnabled(idle&&connected&&cached&&!hasPending);
     }
     private interface Task<T>{T run()throws Exception;}
     private interface Done<T>{void apply(T value);}
     private <T> void work(final Task<T> task,final Done<T> done){
-        if(!active||busy)return;busy=true;controls();status.setText("Working with scoped test provider…");
+        if(!active||busy)return;stopCamera();busy=true;controls();status.setText("Working with scoped test provider…");
         worker.execute(new Runnable(){public void run(){
             T value=null;boolean good=false;
             try{if(active){value=task.run();good=true;}}catch(Exception ignored){}
@@ -145,6 +151,24 @@ public final class StaffActivity extends Activity {
         Object chosen=shifts.getSelectedItem();if(!(chosen instanceof Shift))return;final String id=((Shift)chosen).id;
         work(new Task<Map<String,Object>>(){public Map<String,Object> run()throws Exception{return client.applyShift(id);}},
             new Done<Map<String,Object>>(){public void apply(Map<String,Object> row){status.setText("Shift request: "+row.get("state")+" (Staff authority).");}});
+    }
+    private void toggleCamera(){
+        if(camera!=null){stopCamera();controls();return;}
+        if(!active||busy||!connected||onlineUnknown)return;
+        if(checkSelfPermission(android.Manifest.permission.CAMERA)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+            status.setText("Enable camera from the public staff-camera button before sign-in; manual scanner remains available.");return;
+        }
+        credential.setText("");cameraView=new android.view.TextureView(this);cameraView.setContentDescription("Live test camera preview; no image is saved");
+        int position=content.indexOfChild(cameraButton);content.addView(cameraView,position+1,new LinearLayout.LayoutParams(-1,dp(300)));
+        camera=new StaffCamera(this,cameraView,new StaffCamera.Result(){
+            public void decoded(String token){if(!active||!connected||busy||onlineUnknown)return;stopCamera();credential.setText(token);status.setText("QR text captured, not admitted. Choose online check-in or queue explicitly.");controls();}
+            public void unavailable(){stopCamera();if(active){status.setText("Camera unavailable. Manual scanner still available.");controls();}}
+        });
+        cameraButton.setText("Close test camera");status.setText("Aim at a signed LFC QR badge. No admission until you choose an action.");controls();
+    }
+    private void stopCamera(){
+        if(camera!=null){camera.close();camera=null;}if(cameraView!=null){content.removeView(cameraView);cameraView=null;}
+        if(cameraButton!=null)cameraButton.setText("Open test camera");
     }
     private void online(){
         if(!onlineUnknown){
@@ -204,7 +228,7 @@ public final class StaffActivity extends Activity {
             new Done<QueueState>(){public void apply(QueueState q){render(q);status.setText("Settled local cache removed. No Reg records changed.");}});
     }
     private void leave(){
-        if(closing)return;closing=true;active=false;
+        if(closing)return;closing=true;active=false;stopCamera();
         if(content!=null)content.removeAllViews();
         if(staffProof!=null)staffProof.setText("");if(regProof!=null)regProof.setText("");if(credential!=null)credential.setText("");
         if(dashboard!=null)dashboard.setText("");if(queueState!=null)queueState.setText("");scanValue=null;scanId=null;operationId=null;
