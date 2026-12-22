@@ -1,0 +1,55 @@
+package lfc.android.api;
+
+import java.io.IOException;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Staff-native proof realm and exact scope. Credentials remain memory-only. */
+public final class StaffClient implements AutoCloseable {
+    private final StaffTransport console,offline;
+    private final String org,event;
+    private String staff,reg,actor;
+    public StaffClient(String consoleOrigin,String offlineOrigin,String org,String event,String ca)throws Exception{
+        this.org=RegistrationTransport.id(org);this.event=RegistrationTransport.id(event);
+        console=new StaffTransport(consoleOrigin,org,event,ca);offline=new StaffTransport(offlineOrigin,org,event,ca);
+    }
+    private static Map<String,Object> fields(Object... pairs){
+        Map<String,Object> m=new LinkedHashMap<>();for(int i=0;i<pairs.length;i+=2)m.put((String)pairs[i],pairs[i+1]);return m;
+    }
+    public synchronized boolean connected(){return actor!=null&&staff!=null&&reg!=null;}
+    public synchronized String actor(){if(!connected())throw new IllegalStateException("Staff not verified");return actor;}
+    public String org(){return org;}public String event(){return event;}
+    public synchronized Map<String,Object> connect(String staffProof,String regProof)throws IOException{
+        close();String st=RegistrationTransport.proof(staffProof),rt=RegistrationTransport.proof(regProof);
+        Map<String,Object> response=console.console("session-info",st,null,Collections.<String,Object>emptyMap());
+        if(!Boolean.TRUE.equals(response.get("staff_mfa"))||!org.equals(response.get("org_id"))||!event.equals(response.get("event_id"))||
+            !(response.get("scope_hints") instanceof List)||!(response.get("actor_id") instanceof String))throw new IOException("Staff proof/scope unavailable");
+        String who=RegistrationTransport.id((String)response.get("actor_id"));
+        staff=st;reg=rt;actor=who;return response;
+    }
+    private void guard()throws IOException{if(!connected())throw new IOException("Connect with verified native staff proof");}
+    public synchronized Map<String,Object> session()throws IOException{guard();return console.console("session-info",staff,null,Collections.<String,Object>emptyMap());}
+    public synchronized Map<String,Object> shifts()throws IOException{guard();return console.console("shifts",staff,null,Collections.<String,Object>emptyMap());}
+    public synchronized Map<String,Object> applyShift(String shift)throws IOException{guard();return console.console("shift-apply",staff,null,fields("shift",RegistrationTransport.id(shift)));}
+    private Map<String,Object> desk(String action,String resource,Map<String,Object> body,String operation)throws IOException{
+        guard();return console.console("desk",staff,reg,fields("action",action,"resource",RegistrationTransport.id(resource),"body",body,"operation_id",RegistrationTransport.id(operation)));
+    }
+    public synchronized Map<String,Object> checkIn(String scanId,String operationId,String credential)throws IOException{
+        if(credential==null||credential.isEmpty()||credential.length()>2048||!credential.matches("[A-Za-z0-9_.-]+"))throw new IllegalArgumentException("Invalid credential");
+        return desk("checkin",scanId,fields("credential",credential),operationId);
+    }
+    public synchronized Map<String,Object> lookup(String attendee,String operation)throws IOException{return desk("lookup",attendee,Collections.<String,Object>emptyMap(),operation);}
+    public synchronized Map<String,Object> reissue(String badge,String request,String operation)throws IOException{return desk("reissue",badge,fields("request_id",RegistrationTransport.id(request)),operation);}
+    public synchronized Map<String,Object> enroll(String device)throws IOException{guard();return offline.offline(device,"enroll",staff,reg,Collections.<String,Object>emptyMap());}
+    public synchronized Map<String,Object> lease(String device,int ttl)throws IOException{
+        guard();if(ttl<1||ttl>28800)throw new IllegalArgumentException("Invalid lease TTL");
+        return offline.offline(device,"lease",staff,reg,fields("ttl",ttl));
+    }
+    public synchronized Map<String,Object> sync(String device,Map<String,Object> lease,Map<String,Object> operation)throws IOException{
+        guard();return offline.offline(device,"sync",staff,reg,fields("lease",lease,"operation",operation));
+    }
+    public synchronized Map<String,Object> revoke(String device)throws IOException{guard();return offline.offline(device,"revoke",staff,reg,Collections.<String,Object>emptyMap());}
+    @Override public synchronized void close(){staff=null;reg=null;actor=null;}
+}

@@ -1,8 +1,8 @@
 {
-  "provider": "LFC-Reg-System",
-  "version": "0.1.0-dev.18",
-  "source_commit": "7d4741b329e68783aa76bbbfdff27f455a947c0a",
-  "artifact_sha256": "a2327f4509d52c04ed1c334ca7114d679a780eecdbf613b0ebb5ecd329e2b008",
+  "artifact_sha256": "aea36be6bfe2bbf95f0eb4e36aced59109bbcbae2ae3cbd0dead2bdb8d718055",
   "contract_sha256": "4c412eea2b23c4b8a97bba8957c255f0e450d020158aae9e79bc806b8ec25ffa",
-  "status": "development-only"
+  "provider": "LFC-Reg-System",
+  "source_commit": "b8cc4e74143c44a5fd2eb6ef682151da5a368873",
+  "status": "development-only",
+  "version": "0.1.0-dev.19"
 }
