@@ -16,12 +16,15 @@ from consume_pin import parse_pin,verify_pin
 ROOT=Path(__file__).resolve().parents[1]
 
 
-def jar_classes(directory,target):
+def jar_classes(directory,target,notice=None):
     with ZipFile(target,"x") as archive:
         for path in sorted(directory.rglob("*.class")):
             info=ZipInfo(path.relative_to(directory).as_posix(),(1980,1,1,0,0,0))
             info.compress_type=ZIP_STORED;info.create_system=3;info.external_attr=0o100644<<16
             archive.writestr(info,path.read_bytes())
+        if notice is not None:
+            info=ZipInfo("META-INF/LICENSE-NAYUKI.txt",(1980,1,1,0,0,0));info.compress_type=ZIP_STORED;info.create_system=3;info.external_attr=0o100644<<16
+            archive.writestr(info,notice)
 
 
 def java_compiler():
@@ -36,19 +39,26 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
     pin=parse_pin((ROOT/"config/foundation-pin.json").read_bytes(),"LFC-Android")
     artifacts=verify_pin(candidate.absolute(),pin)
     out=out.absolute();out.mkdir(parents=True,exist_ok=True)
-    target=out/("lfc-android-0.1.0-dev.9-unsigned.apk" if mode=="apk" else "lfc-android-portable-0.1.0-dev.9.jar")
+    target=out/("lfc-android-0.1.0-dev.10-unsigned.apk" if mode=="apk" else "lfc-android-portable-0.1.0-dev.10.jar")
     if target.exists():raise ValueError("Use empty output directory")
     with tempfile.TemporaryDirectory(prefix="lfc-android-build-") as temp:
         work=Path(temp);upstream=work/"lfc/presentation/PublicView.java";upstream.parent.mkdir(parents=True)
         with ZipFile(BytesIO(artifacts[pin["artifacts"][1]["name"]])) as archive:
             upstream.write_bytes(archive.read("native/android/lfc/presentation/PublicView.java"))
         classes=work/"classes";classes.mkdir()
+        qrpin=json.loads((ROOT/"config/qr-pin.json").read_text())
+        qrroot=ROOT/"src/third_party/java/io/nayuki/qrcodegen"
+        qrfiles=sorted(qrroot.glob("*.java"))
+        if {p.name for p in qrfiles}!=set(qrpin["files"]) or any(hashlib.sha256(p.read_bytes()).hexdigest()!=qrpin["files"][p.name] for p in qrfiles):raise ValueError("QR encoder pin mismatch")
+        notice=(qrroot/"QrCode.java").read_bytes().split(b"*/",1)[0]+b"*/\n"
+        if mode=="portable":
+            subprocess.run([*java_compiler(),"-source","8","-target","8","-Xlint:none","-d",str(classes),*(str(p) for p in qrfiles)],check=True,timeout=120)
         sources=[str(upstream),str(ROOT/"src/main/java/lfc/android/AppConfig.java"),str(ROOT/"src/main/java/lfc/android/PublicApplication.java"),str(ROOT/"src/main/java/lfc/android/MobileShell.java"),str(ROOT/"src/main/java/lfc/android/ScheduleContent.java"),str(ROOT/"src/main/java/lfc/android/EditorialContent.java"),str(ROOT/"src/main/java/lfc/android/PublicFeed.java"),str(ROOT/"src/main/java/lfc/android/NoticeInbox.java"),str(ROOT/"src/main/java/lfc/android/GalleryContent.java")]
         sources.extend(str(p) for p in sorted((ROOT/"src/main/java/lfc/android/api").glob("*.java")))
         if mode=="portable":
             sources.append(str(ROOT/"src/portable/java/lfc/android/PortableMain.java"))
-            subprocess.run([*java_compiler(),"-source","8","-target","8","-Xlint:all,-options","-Werror","-d",str(classes),*sources],check=True,timeout=120)
-            jar_classes(classes,target)
+            subprocess.run([*java_compiler(),"-source","8","-target","8","-Xlint:all,-options","-Werror","-cp",str(classes),"-d",str(classes),*sources],check=True,timeout=120)
+            jar_classes(classes,target,notice)
         else:
             if android_sdk is None or build_tools is None:raise ValueError("Explicit Android SDK and build-tools version required")
             android_jar=android_sdk.resolve()/"platforms/android-35/android.jar"
@@ -59,6 +69,7 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
                     if p.is_file():return str(p)
                 raise ValueError("Required Android SDK build tool unavailable: "+name)
             if not android_jar.is_file():raise ValueError("Android API 35 platform unavailable")
+            subprocess.run([*java_compiler(),"-source","8","-target","8","-bootclasspath",str(android_jar),"-d",str(classes),*(str(p) for p in qrfiles)],check=True,timeout=120)
             sources.append(str(ROOT/"src/main/java/lfc/android/MainActivity.java"))
             config=work/"FixtureFeedConfig.java"
             args=None
@@ -75,12 +86,20 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
             expression="null" if args is None else "new PublicFeed("+",".join(json.dumps(a) for a in args)+")"
             config.write_text("package lfc.android; final class FixtureFeedConfig { static PublicFeed open() throws Exception { return "+expression+"; } }")
             sources.append(str(config))
-            sources.append(str(ROOT/"src/main/java/lfc/android/AttendeeActivity.java"))
+            sources.extend(str(ROOT/"src/main/java/lfc/android"/name) for name in ("AttendeeActivity.java","AttendeeWalletView.java","AndroidBadgeKey.java"))
             attendee_config=work/"FixtureAttendeeConfig.java"
-            attendee_args=None
+            attendee_args=None;badge_args=None
             if test_attendee is not None:
                 raw=json.loads(test_attendee.read_text())
-                if set(raw)!={"reg_origin","org_id","event_id","test_ca_file"}:raise ValueError("Invalid attendee fixture fields")
+                required={"reg_origin","org_id","event_id","test_ca_file"}
+                badge_fields={"badge_public_key","fixture_epoch","fixture_created_epoch_ms"}
+                if set(raw) not in (required,required|badge_fields):raise ValueError("Invalid attendee fixture fields")
+                if badge_fields<=set(raw):
+                    import binascii
+                    try:key=base64.b64decode(raw["badge_public_key"],validate=True)
+                    except (ValueError,TypeError,binascii.Error):raise ValueError("Invalid badge public key")
+                    if len(key)!=32 or type(raw["fixture_epoch"]) is not int or type(raw["fixture_created_epoch_ms"]) is not int or not 1<=raw["fixture_epoch"]<=4102444800 or not 1<=raw["fixture_created_epoch_ms"]<=4102444800000:raise ValueError("Invalid badge fixture time/key")
+                    badge_args=[raw["org_id"],raw["event_id"],raw["badge_public_key"],raw["fixture_epoch"],raw["fixture_created_epoch_ms"]]
                 if not isinstance(raw["reg_origin"],str) or not re.fullmatch(r"https://127\.0\.0\.1:[0-9]{1,5}",raw["reg_origin"]) or not 1<=int(raw["reg_origin"].rsplit(":",1)[1])<=65535:raise ValueError("Loopback TLS only")
                 for k in ("org_id","event_id"):
                     if not isinstance(raw[k],str) or not re.fullmatch(r"[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}",raw[k]):raise ValueError("Invalid event")
@@ -89,9 +108,16 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
                 if not 1<=len(cert)<=16000 or not re.fullmatch(rb"-----BEGIN CERTIFICATE-----\r?\n[A-Za-z0-9+/=\r\n]+-----END CERTIFICATE-----\r?\n?",cert):raise ValueError("Only public test CA certificate")
                 attendee_args=[raw["reg_origin"],raw["org_id"],raw["event_id"],base64.b64encode(cert).decode()]
             attendee_expression="null" if attendee_args is None else "new lfc.android.api.AttendeeClient("+",".join(json.dumps(a) for a in attendee_args)+")"
-            attendee_config.write_text("package lfc.android; final class FixtureAttendeeConfig { static boolean enabled(){return "+str(attendee_args is not None).lower()+";} static lfc.android.api.AttendeeClient open() throws Exception {return "+attendee_expression+";} }")
+            badge_expression="return null;"
+            if badge_args is not None:
+                org,event,key,epoch,wall=badge_args
+                badge_expression=("long delta=System.currentTimeMillis()-"+str(wall)+"L;if(delta<0||delta>900000L)throw new IllegalStateException();"
+                    "final long base="+str(epoch)+"L+delta/1000L;final long start=android.os.SystemClock.elapsedRealtime();"
+                    "return new lfc.android.api.BadgeDisplay("+json.dumps(org)+","+json.dumps(event)+",java.util.Base64.getDecoder().decode("+json.dumps(key)+"),"
+                    "new java.util.function.LongSupplier(){public long getAsLong(){return base+(android.os.SystemClock.elapsedRealtime()-start)/1000L;}});")
+            attendee_config.write_text("package lfc.android; final class FixtureAttendeeConfig { static boolean enabled(){return "+str(attendee_args is not None).lower()+";} static boolean badgeEnabled(){return "+str(badge_args is not None).lower()+";} static lfc.android.api.AttendeeClient open() throws Exception {return "+attendee_expression+";} static lfc.android.api.BadgeDisplay badge() throws Exception {"+badge_expression+"} }")
             sources.append(str(attendee_config))
-            subprocess.run([*java_compiler(),"-source","8","-target","8","-bootclasspath",str(android_jar),"-d",str(classes),*sources],check=True,timeout=120)
+            subprocess.run([*java_compiler(),"-source","8","-target","8","-bootclasspath",str(android_jar),"-cp",str(classes),"-d",str(classes),*sources],check=True,timeout=120)
             compiled=work/"classes.jar";jar_classes(classes,compiled)
             dex=work/"dex";dex.mkdir()
             subprocess.run([tool("d8"),"--min-api","26","--lib",str(android_jar),"--output",str(dex),str(compiled)],check=True,timeout=120)
@@ -102,6 +128,8 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
                 for info in sorted(src.infolist(),key=lambda item:item.filename):
                     normalized=ZipInfo(info.filename,(1980,1,1,0,0,0));normalized.compress_type=info.compress_type
                     dst.writestr(normalized,src.read(info))
+                notice_info=ZipInfo("assets/third-party-qr-license.txt",(1980,1,1,0,0,0));notice_info.compress_type=ZIP_STORED
+                dst.writestr(notice_info,notice)
                 for path in sorted(dex.glob("classes*.dex")):
                     info=ZipInfo(path.name,(1980,1,1,0,0,0));info.compress_type=ZIP_STORED
                     dst.writestr(info,path.read_bytes())

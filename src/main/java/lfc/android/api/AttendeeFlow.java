@@ -106,5 +106,15 @@ public final class AttendeeFlow implements AutoCloseable {
         List<Map<?,?>> safe=new ArrayList<>();for(Object row:(List<?>)orders){if(!(row instanceof Map))throw new IOException("Invalid history row");safe.add((Map<?,?>)row);}
         return Collections.unmodifiableList(safe);
     }
+    public Map<String,Object> receipt(String order)throws IOException{guard();return client.receipt(order);}
+    public List<Map<?,?>> lines(String order)throws IOException{
+        guard();Object rows=client.orderLines(order).get("lines");
+        if(!(rows instanceof List)||((List<?>)rows).size()>20)throw new IOException("Invalid order lines");
+        List<Map<?,?>> safe=new ArrayList<>();for(Object row:(List<?>)rows){if(!(row instanceof Map))throw new IOException("Invalid order line");safe.add((Map<?,?>)row);}
+        return Collections.unmodifiableList(safe);
+    }
+    public String badge(String order,String hold,int slot)throws IOException{
+        guard();Map<String,Object> body=client.badge(order,hold,slot);return text(body,"credential",2048);
+    }
     @Override public void close(){attempt=null;profileId=null;profileName=null;client.logout();}
 }

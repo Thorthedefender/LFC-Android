@@ -48,6 +48,7 @@ public final class AttendeeClient implements AutoCloseable {
     public synchronized Map<String,Object> checkout(String cart,String order)throws IOException{return call("checkout","cart_id",RegistrationTransport.id(cart),"order_id",RegistrationTransport.id(order));}
     public synchronized Map<String,Object> syntheticPayment(String order,String payment)throws IOException{return call("test-payment","order_id",RegistrationTransport.id(order),"payment_id",RegistrationTransport.id(payment));}
     public synchronized Map<String,Object> history()throws IOException{return call("history");}
+    public synchronized Map<String,Object> receipt(String order)throws IOException{return call("receipt","order_id",RegistrationTransport.id(order));}
     public synchronized Map<String,Object> orderLines(String order)throws IOException{return call("order-lines","order_id",RegistrationTransport.id(order));}
     public synchronized Map<String,Object> badge(String order,String hold,int slot)throws IOException{
         if(slot<1)throw new IllegalArgumentException("Invalid badge slot");
