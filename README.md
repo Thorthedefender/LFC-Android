@@ -1,6 +1,6 @@
 # LFC-Android
 
-LFC native Android application, **Both attendee and staff experiences approved for development by Thor on 2026-12-22**; dev.7 handoff remains public-only. Development 0.1.0-dev.8 adds the tested attendee transport core; default native UI remains public-only until protected screen integration. Native SDK Activity compiles using standard Android controls; the independently testable Java core consumes the exact Foundation dev.18 portable public view. Protected Java account and checkout core connects only to explicitly pinned synthetic Reg endpoint; no production issuer, live network, staff operation or default private screen. Only standard INTERNET permission for scoped TLS development client.
+LFC native Android application, **Both attendee and staff experiences approved for development by Thor on 2026-12-22**; dev.7 handoff remains public-only. Development 0.1.0-dev.9 adds an explicit synthetic native attendee registration screen; default APK remains public-only without fixture configuration. Native SDK Activity compiles using standard Android controls; the independently testable Java core consumes the exact Foundation dev.18 portable public view. Protected Java account and checkout core connects only to explicitly pinned synthetic Reg endpoint; no production issuer, live network or staff operation. Only standard INTERNET permission for scoped TLS development client.
 
 ```sh
 python scripts/build.py --candidate /path/to/foundation-candidate --output-dir dist/portable --mode portable
@@ -36,4 +36,6 @@ Portable public navigation and font/width lifecycle checks, native layout source
 
 - [000.01 owner scope amendment](docs/transactions/000.01-OWNER_AUDIENCE.md): separate attendee and staff test modes; real issuer, policy, signing and target acceptance remain gates.
 
-- [005.01 native attendee transport core](docs/transactions/005.01-ATTENDEE_CORE.md): actual Java workflow against independently pinned Reg dev.17 and Staff dev.18 TLS; session in memory only, synthetic checkout, no card input. Native UI, OS secure storage and real issuer still pending.
+- [005.01 native attendee transport core](docs/transactions/005.01-ATTENDEE_CORE.md): actual Java workflow against independently pinned Reg dev.17 and Staff dev.18 TLS; session in memory only, synthetic checkout, no card input. Native UI follows in 005.02; OS secure storage and real issuer still pending.
+
+- [005.02 native attendee workflow](docs/transactions/005.02-ATTENDEE_NATIVE_SCREEN.md): fixture-only native screen, shared account and order workflow, reviewed synthetic confirmation and stable retry IDs. Actual API35 build and TLS workflow tests; physical screen/device and production issuer remain gated. For a short-lived isolated interactive setup, run `python tests/attendee_api.py candidate staff-dev18.pyz reg-dev17.pyz --serve`; it prints separate public configuration and private proof file paths, not credentials. Use `--test-attendee` with the public configuration, never the proof file. No LAN/public exposure.

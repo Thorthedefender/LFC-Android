@@ -1,0 +1,110 @@
+package lfc.android.api;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.BooleanSupplier;
+
+/** Shared native attendee workflow, all mutations owned by Reg, single worker only. */
+public final class AttendeeFlow implements AutoCloseable {
+    public static final class Tier {
+        public final String id,name; public final long price,remaining;
+        Tier(Map<?,?> data)throws IOException{
+            id=RegistrationTransport.id(text(data,"tier_id",36));name=text(data,"name",100);
+            price=number(data,"price_minor");remaining=number(data,"remaining");
+            if(!"USD".equals(data.get("currency")))throw new IOException("Unsupported catalog currency");
+        }
+        @Override public String toString(){return name+" — "+money(price)+" ("+remaining+" remaining)";}
+    }
+    public static final class Account {
+        public final String name;public final boolean registered;
+        Account(String name,boolean registered){this.name=name;this.registered=registered;}
+    }
+    public static final class Review {
+        public final String order,state; public final long total;
+        Review(Map<?,?> data,String expected)throws IOException{
+            order=text(data,"order_id",36);state=text(data,"state",40);total=number(data,"total_minor");
+            if(!expected.equals(order)||!"USD".equals(data.get("currency"))||
+                    !("pending".equals(state)||"confirmed".equals(state)))throw new IOException("Order review unavailable");
+        }
+        public boolean paymentRequired(){return "pending".equals(state)&&total>0;}
+    }
+    private static final class Attempt {
+        final String tier,discount,hold=id(),cart=id(),order=id(),payment=id();
+        final int count; int stage; Review review;
+        Attempt(String tier,int count,String discount){this.tier=tier;this.count=count;this.discount=discount;}
+        boolean matches(String t,int q,String d){return tier.equals(t)&&count==q&&java.util.Objects.equals(discount,d);}
+    }
+
+    private final AttendeeClient client; private final BooleanSupplier active;
+    private Attempt attempt;private String profileId,profileName;
+    public AttendeeFlow(AttendeeClient client,BooleanSupplier active){this.client=java.util.Objects.requireNonNull(client);this.active=java.util.Objects.requireNonNull(active);}
+    private void guard()throws IOException{if(!active.getAsBoolean())throw new IOException("Screen closed");}
+    private static String id(){return UUID.randomUUID().toString();}
+    private static String text(Map<?,?> row,String key,int max)throws IOException{
+        Object v=row.get(key);if(!(v instanceof String)||((String)v).isEmpty()||((String)v).length()>max)throw new IOException("Invalid response field");
+        return (String)v;
+    }
+    private static long number(Map<?,?> row,String key)throws IOException{
+        Object v=row.get(key);if(!(v instanceof Long)||((Long)v)<0)throw new IOException("Invalid response number");
+        return (Long)v;
+    }
+    private static void state(Map<?,?> row,String field,String expected)throws IOException{
+        if(!expected.equals(row.get(field)))throw new IOException("Registration action not accepted");
+    }
+    public static String money(long minor){if(minor<0)throw new IllegalArgumentException("Invalid amount");return String.format(java.util.Locale.ROOT,"USD %d.%02d",minor/100,minor%100);}
+    public Account connect(String proof)throws IOException{guard();client.connect(proof);guard();return account();}
+    public Account account()throws IOException{
+        guard();Object value=client.profile().get("profile");
+        if(value==null)return new Account("",false);
+        if(!(value instanceof Map))throw new IOException("Invalid profile response");
+        return new Account(text((Map<?,?>)value,"display_name",100),true);
+    }
+    public Account register(String name)throws IOException{
+        guard();Account existing=account(); if(existing.registered)return existing;
+        if(name==null||name.trim().isEmpty()||name.length()>100)throw new IllegalArgumentException("Invalid name");
+        if(profileId==null){profileId=id();profileName=name;}
+        if(!java.util.Objects.equals(profileName,name))throw new IOException("Retry original profile name");
+        guard();state(client.createProfile(profileId,name),"state","created");
+        return account();
+    }
+    public List<Tier> catalog()throws IOException{
+        guard();Object tiers=client.catalog().get("tiers");
+        if(!(tiers instanceof List)||((List<?>)tiers).size()>500)throw new IOException("Invalid catalog response");
+        List<Tier> result=new ArrayList<>();
+        for(Object row:(List<?>)tiers){if(!(row instanceof Map))throw new IOException("Invalid catalog row");result.add(new Tier((Map<?,?>)row));}
+        return Collections.unmodifiableList(result);
+    }
+    public Review prepare(String tier,int count,String discount)throws IOException{
+        guard();
+        if(count<1||count>10||(discount!=null&&discount.length()>32))throw new IllegalArgumentException("Invalid ticket selection");
+        RegistrationTransport.id(tier);
+        if(attempt==null)attempt=new Attempt(tier,count,discount);
+        if(!attempt.matches(tier,count,discount))throw new IOException("Retry original ticket selection");
+        Attempt a=attempt;
+        if(a.stage==0){guard();state(client.reserve(a.hold,a.tier,a.count,a.discount),"status","held");a.stage=1;}
+        if(a.stage==1){guard();state(client.createCart(a.cart),"state","created");a.stage=2;}
+        if(a.stage==2){guard();state(client.addHold(a.cart,a.hold),"state","added");a.stage=3;}
+        if(a.stage==3){guard();a.review=new Review(client.checkout(a.cart,a.order),a.order);a.stage=4;}
+        return a.review;
+    }
+    /** No caller can initiate synthetic payment without the reviewed order and explicit confirmation. */
+    public String confirmPayment(String reviewedOrder,boolean confirmed)throws IOException{
+        guard();Attempt a=attempt;
+        if(!confirmed||a==null||a.review==null||!a.review.order.equals(reviewedOrder)||!a.review.paymentRequired())
+            throw new IOException("Explicit synthetic checkout confirmation required");
+        Object value=client.syntheticPayment(a.order,a.payment).get("state");
+        if("captured".equals(value)||"pending".equals(value)||"declined".equals(value)||"unavailable".equals(value)||"conflict".equals(value))return (String)value;
+        throw new IOException("Unrecognized settlement status; refresh history");
+    }
+    public List<Map<?,?>> history()throws IOException{
+        guard();Object orders=client.history().get("orders");
+        if(!(orders instanceof List)||((List<?>)orders).size()>500)throw new IOException("Invalid history response");
+        List<Map<?,?>> safe=new ArrayList<>();for(Object row:(List<?>)orders){if(!(row instanceof Map))throw new IOException("Invalid history row");safe.add((Map<?,?>)row);}
+        return Collections.unmodifiableList(safe);
+    }
+    @Override public void close(){attempt=null;profileId=null;profileName=null;client.logout();}
+}
