@@ -12,6 +12,10 @@ public final class AttendeeClient implements AutoCloseable {
     public AttendeeClient(String origin,String org,String event,String ca)throws Exception{
         transport=new RegistrationTransport(origin,org,event,ca);
     }
+    public AttendeeClient(BenchSession scope,java.util.function.BooleanSupplier valid)throws Exception{
+        lfc.bench.BenchProfile p=scope.profile();
+        transport=new RegistrationTransport(p.origin("port_attendee"),p.org(),p.event(),p.certificateBase64(),true,valid);
+    }
     private static Map<String,Object> fields(Object... pairs){
         Map<String,Object> out=new LinkedHashMap<>();
         for(int i=0;i<pairs.length;i+=2)out.put((String)pairs[i],pairs[i+1]);

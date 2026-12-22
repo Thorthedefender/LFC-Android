@@ -51,7 +51,7 @@ public final class AttendeeActivity extends Activity {
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE,WindowManager.LayoutParams.FLAG_SECURE);
-        if(!FixtureAttendeeConfig.enabled()){finish();return;}
+        if(!RuntimeBench.attendeeEnabled()){finish();return;}
         active=true;
         ScrollView scroll=new ScrollView(this);
         content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);
@@ -129,11 +129,11 @@ public final class AttendeeActivity extends Activity {
         if(secret.isEmpty()){status.setText("Enter the synthetic test proof.");return;}
         run(new Task<AttendeeFlow.Account>(){public AttendeeFlow.Account run()throws Exception{
             if(flow!=null)flow.close();closeWallet();
-            AttendeeClient client=FixtureAttendeeConfig.open();if(client==null)throw new IllegalStateException("No fixture");
+            AttendeeClient client=RuntimeBench.attendee();if(client==null)throw new IllegalStateException("No fixture");
             flow=new AttendeeFlow(client,new BooleanSupplier(){public boolean getAsBoolean(){return active;}});
             AttendeeFlow.Account result=flow.connect(secret);
-            if(FixtureAttendeeConfig.badgeEnabled())try{
-                badgeVerifier=FixtureAttendeeConfig.badge();
+            if(RuntimeBench.badgeEnabled())try{
+                badgeVerifier=RuntimeBench.badge();
                 if(badgeVerifier!=null)try{
                     cacheKey=new AndroidBadgeKey();
                     badgeCache=new BadgeCache(cacheKey.secret(),badgeVerifier,new LongSupplier(){public long getAsLong(){return android.os.SystemClock.elapsedRealtime();}});

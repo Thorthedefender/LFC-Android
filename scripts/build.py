@@ -14,6 +14,7 @@ from zipfile import ZipFile,ZipInfo,ZIP_STORED
 from consume_pin import parse_pin,verify_pin
 from update_fixture import java_source
 from update_source_pin import verify_update_sources
+from bench_source_pin import verify_bench_source
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -44,8 +45,9 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
     pin=parse_pin((ROOT/"config/foundation-pin.json").read_bytes(),"LFC-Android")
     artifacts=verify_pin(candidate.absolute(),pin)
     verify_update_sources(ROOT)
+    verify_bench_source(ROOT)
     out=out.absolute();out.mkdir(parents=True,exist_ok=True)
-    target=out/("lfc-android-0.1.0-dev.14-unsigned.apk" if mode=="apk" else "lfc-android-portable-0.1.0-dev.14.jar")
+    target=out/("lfc-android-0.1.0-dev.15-unsigned.apk" if mode=="apk" else "lfc-android-portable-0.1.0-dev.15.jar")
     if target.exists():raise ValueError("Use empty output directory")
     with tempfile.TemporaryDirectory(prefix="lfc-android-build-") as temp:
         work=Path(temp);upstream=work/"lfc/presentation/PublicView.java";upstream.parent.mkdir(parents=True)
@@ -74,6 +76,7 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
         sources=[str(upstream),str(ROOT/"src/main/java/lfc/android/AppConfig.java"),str(ROOT/"src/main/java/lfc/android/PublicApplication.java"),str(ROOT/"src/main/java/lfc/android/MobileShell.java"),str(ROOT/"src/main/java/lfc/android/ScheduleContent.java"),str(ROOT/"src/main/java/lfc/android/EditorialContent.java"),str(ROOT/"src/main/java/lfc/android/PublicFeed.java"),str(ROOT/"src/main/java/lfc/android/NoticeInbox.java"),str(ROOT/"src/main/java/lfc/android/GalleryContent.java")]
         sources.extend(str(p) for p in sorted((ROOT/"src/main/java/lfc/android/api").glob("*.java")))
         sources.extend(str(p) for p in sorted((ROOT/"src/main/java/lfc/update").glob("*.java")))
+        sources.append(str(ROOT/"src/main/java/lfc/bench/BenchProfile.java"))
         if mode=="portable":
             if test_update is not None:raise ValueError("Portable update requires runtime fixture")
             sources.append(str(ROOT/"src/portable/java/lfc/android/PortableMain.java"))
@@ -90,7 +93,7 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
                 raise ValueError("Required Android SDK build tool unavailable: "+name)
             if not android_jar.is_file():raise ValueError("Android API 35 platform unavailable")
             subprocess.run([*java_compiler(),"-source","8","-target","8","-bootclasspath",str(android_jar),"-d",str(classes),*(str(p) for p in qrfiles)],check=True,timeout=120)
-            sources.append(str(ROOT/"src/main/java/lfc/android/MainActivity.java"))
+            sources.extend(str(ROOT/"src/main/java/lfc/android"/name) for name in ("MainActivity.java","RuntimeBench.java","BenchProfilePicker.java"))
             update_config=work/"FixtureUpdateConfig.java";update_config.write_text(java_source(test_update,"lfc.android","attendee-staff-android"));sources.append(str(update_config))
             config=work/"FixtureFeedConfig.java"
             args=None
@@ -164,7 +167,7 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
             subprocess.run([tool("d8"),"--min-api","26","--lib",str(android_jar),"--output",str(dex),str(compiled)],check=True,timeout=120)
             resources=work/"resources.apk"
             manifest=work/"AndroidManifest.xml";manifest_raw=(ROOT/"src/main/AndroidManifest.xml").read_text()
-            if test_staff is None:manifest_raw="\n".join(line for line in manifest_raw.splitlines() if "android.permission.CAMERA" not in line and "android.hardware.camera.any" not in line)+"\n"
+            # Camera permission is requested only when the operator explicitly activates staff camera in a verified test profile.
             manifest.write_text(manifest_raw)
             subprocess.run([tool("aapt2"),"link","-o",str(resources),"-I",str(android_jar),"--manifest",str(manifest)],check=True,timeout=120)
             unaligned=work/"unaligned.apk"

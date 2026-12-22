@@ -31,14 +31,15 @@ public final class MainActivity extends Activity {
     private final java.util.concurrent.ExecutorService worker=java.util.concurrent.Executors.newSingleThreadExecutor();
     private int generation,updateGeneration;
     private Button updateButton,stageButton;
-    private TextView updateResult;
+    private TextView updateResult,connectionStatus;
+    private Button attendeeButton,staffButton,profileButton,clearProfile,cameraButton;
     private java.util.concurrent.Future<?> updatePending;
     private static final int STAFF_CAMERA=4811;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         application=new PublicApplication(new AppConfig("local"));
-        try{feed=FixtureFeedConfig.open();}catch(Exception ignored){feed=null;}
+        try{feed=RuntimeBench.feed();}catch(Exception ignored){feed=null;}
         if(state!=null){
             if("SCHEDULE".equals(state.getString("destination")))application.shell().navigate(MobileShell.Destination.SCHEDULE);
             String prior=state.getString("section");
@@ -69,25 +70,23 @@ public final class MainActivity extends Activity {
         }});
         navigation.addView(home);navigation.addView(schedule);navigation.addView(media);navigation.addView(notices);
         content.addView(heading);content.addView(navigation);content.addView(description);content.addView(optionalNews);content.addView(markRead);content.addView(gallery);content.addView(status);
-        if(FixtureAttendeeConfig.enabled()){
-            Button attendee=button("Attendee registration — synthetic test");
-            attendee.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){
-                startActivity(new android.content.Intent(MainActivity.this,AttendeeActivity.class));
-            }});
-            content.addView(attendee);
-        }
-        if(FixtureStaffConfig.enabled()){
-            Button staff=button("Staff operations — synthetic test");
-            staff.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){
-                startActivity(new android.content.Intent(MainActivity.this,StaffActivity.class));
-            }});
-            content.addView(staff);
-            Button camera=button("Staff camera — enable before test sign-in");
-            camera.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){
-                if(checkSelfPermission(android.Manifest.permission.CAMERA)==android.content.pm.PackageManager.PERMISSION_GRANTED)openStaffCamera();
-                else requestPermissions(new String[]{android.Manifest.permission.CAMERA},STAFF_CAMERA);
-            }});content.addView(camera);
-        }
+        TextView connectionHeading=label(20);connectionHeading.setText("Your convention workspace");if(android.os.Build.VERSION.SDK_INT>=28)connectionHeading.setAccessibilityHeading(true);
+        connectionStatus=label(16);connectionStatus.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        profileButton=button("Import private test bench profile");profileButton.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){BenchProfilePicker.open(MainActivity.this);}});
+        clearProfile=button("Disconnect imported profile");clearProfile.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){RuntimeBench.clear();refreshConnection();render();}});
+        attendeeButton=button("Attendee • Registration, tickets & badge wallet");
+        attendeeButton.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){if(RuntimeBench.attendeeEnabled())startActivity(new android.content.Intent(MainActivity.this,AttendeeActivity.class));else showDisconnected();}});
+        staffButton=button("Staff • Operations, shifts & admission");
+        staffButton.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){if(RuntimeBench.staffEnabled())startActivity(new android.content.Intent(MainActivity.this,StaffActivity.class));else showDisconnected();}});
+        cameraButton=button("Staff • Camera check-in setup");
+        cameraButton.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){
+            if(!RuntimeBench.staffEnabled()){showDisconnected();return;}
+            if(checkSelfPermission(android.Manifest.permission.CAMERA)==android.content.pm.PackageManager.PERMISSION_GRANTED)openStaffCamera();
+            else requestPermissions(new String[]{android.Manifest.permission.CAMERA},STAFF_CAMERA);
+        }});
+        content.addView(connectionHeading);content.addView(connectionStatus);content.addView(profileButton);content.addView(clearProfile);
+        content.addView(attendeeButton);content.addView(staffButton);content.addView(cameraButton);
+        refreshConnection();
         updateButton=button("Check signed app update offer");
         updateResult=label(16);updateResult.setText(FixtureUpdateConfig.enabled()?"Test update channel configured; no install.":"No approved test update channel configured.");
         updateResult.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -119,15 +118,32 @@ public final class MainActivity extends Activity {
         }});
     }
 
-    private void openStaffCamera(){if(FixtureStaffConfig.enabled())startActivity(new android.content.Intent(this,StaffActivity.class));}
+    private void openStaffCamera(){if(RuntimeBench.staffEnabled())startActivity(new android.content.Intent(this,StaffActivity.class));}
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
         super.onRequestPermissionsResult(code,permissions,results);
-        if(code==STAFF_CAMERA&&FixtureStaffConfig.enabled()&&results.length==1){
+        if(code==STAFF_CAMERA&&RuntimeBench.staffEnabled()&&results.length==1){
             if(results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)openStaffCamera();
             else android.widget.Toast.makeText(this,"Camera not enabled; manual scanner is still available.",android.widget.Toast.LENGTH_LONG).show();
         }
     }
 
+    private void showDisconnected(){
+        new android.app.AlertDialog.Builder(this).setTitle("Connect test bench first")
+            .setMessage("This workspace is disconnected. Import the public signed profile from your running LFC test bench. Do not enter real account or payment details.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Import profile",new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){BenchProfilePicker.open(MainActivity.this);}}).show();
+    }
+    private void refreshConnection(){
+        if(connectionStatus==null)return;
+        lfc.android.api.BenchSession active=RuntimeBench.current();
+        connectionStatus.setText(active!=null?"Verified test profile: "+active.profile().host()+" • expires "+new java.util.Date(active.profile().expiresEpoch()*1000L):
+            RuntimeBench.staffEnabled()||RuntimeBench.attendeeEnabled()?"Explicit local fixture configured.":"Disconnected • Public preview available. Import a test profile for attendee/staff operations.");
+        clearProfile.setEnabled(RuntimeBench.hasSelection());
+        try{feed=RuntimeBench.feed();}catch(Exception unavailable){feed=null;}
+    }
+    @Override protected void onActivityResult(int code,int result,android.content.Intent data){
+        super.onActivityResult(code,result,data);
+        if(code==BenchProfilePicker.REQUEST&&result==RESULT_OK)BenchProfilePicker.result(this,data,new Runnable(){public void run(){refreshConnection();render();}});
+    }
     private int dp(int value){return (int)(value*getResources().getDisplayMetrics().density+0.5f);}
     private TextView label(int size){TextView view=new TextView(this);view.setTextSize(size);return view;}
     private Button button(String text){Button view=new Button(this);view.setText(text);view.setMinHeight(dp(48));view.setAllCaps(false);return view;}
@@ -152,23 +168,24 @@ public final class MainActivity extends Activity {
         gallery.removeAllViews();inbox=null;
         heading.setText("notices".equals(view)?"Public notices":"media".equals(view)?"Maps & media":destination==MobileShell.Destination.SCHEDULE?"Event schedule":"Louisiana Furry Convention");
         description.setText(destination==MobileShell.Destination.SCHEDULE?
-            "No published schedule is connected yet.":"Public development preview. Attendee and staff test modes are available only in separately configured fixture APKs.");
+            "No published schedule is connected yet.":"Public information and event tools. Attendee and staff have separate sign-ins; import a private signed test profile to connect.");
         status.setText(application.status());
         final int request=++generation;final boolean news=optionalNews.isChecked();
-        if(feed!=null&&destination!=null){
+        final PublicFeed currentFeed=feed;
+        if(currentFeed!=null&&destination!=null){
             status.setText("Loading test public feed…");
             pending=worker.submit(new Runnable(){public void run(){
                 String body,state;NoticeInbox noticeList=null;List<Bitmap> images=new ArrayList<>();List<String> descriptions=new ArrayList<>();
                 try{
                     if(destination==MobileShell.Destination.SCHEDULE){
-                        ScheduleContent result=feed.schedule(getCacheDir().toPath().resolve("public"),System.currentTimeMillis()/1000);
+                        ScheduleContent result=currentFeed.schedule(getCacheDir().toPath().resolve("public"),System.currentTimeMillis()/1000);
                         body=result.body;state=result.status;
                     }else if("notices".equals(view)){
-                        lfc.android.api.PublicContent data=feed.published();
+                        lfc.android.api.PublicContent data=currentFeed.published();
                         Set<String> saved=getPreferences(MODE_PRIVATE).getStringSet("seen-"+data.eventId,java.util.Collections.<String>emptySet());
                         noticeList=new NoticeInbox(data,news,new HashSet<>(saved));body=noticeList.text();state="Current public notices at "+data.asOf+"; no push delivery";
                     }else if("media".equals(view)){
-                        lfc.android.api.PublicContent data=feed.published();GalleryContent result=new GalleryContent(feed,data);
+                        lfc.android.api.PublicContent data=currentFeed.published();GalleryContent result=new GalleryContent(currentFeed,data);
                         for(GalleryContent.Entry entry:result.entries){
                             BitmapFactory.Options opts=new BitmapFactory.Options();opts.inJustDecodeBounds=true;
                             BitmapFactory.decodeByteArray(entry.png,0,entry.png.length,opts);
@@ -179,7 +196,7 @@ public final class MainActivity extends Activity {
                         }
                         body=images.isEmpty()?"No current approved media.":"Current approved media preview (up to three images).";state="Website publication checked at "+data.asOf;
                     }else{
-                        EditorialContent result=feed.content();body=result.body+"\n\nPublished vendors\n"+feed.vendors();state=result.status;
+                        EditorialContent result=currentFeed.content();body=result.body+"\n\nPublished vendors\n"+currentFeed.vendors();state=result.status;
                     }
                 }catch(Exception unavailable){body="Public content unavailable.";state="No verified current feed";}
                 final String rendered=body,verifiedStatus=state;final NoticeInbox current=noticeList;
@@ -205,7 +222,7 @@ public final class MainActivity extends Activity {
     @Override protected void onResume(){
         super.onResume();
         if(application!=null&&suspended){application.resume();suspended=false;}
-        if(status!=null){configure();render();if(updateButton!=null){updateButton.setEnabled(true);stageButton.setEnabled(true);if(FixtureUpdateConfig.enabled())checkUpdate(false);}}
+        if(status!=null){configure();refreshConnection();render();if(updateButton!=null){updateButton.setEnabled(true);stageButton.setEnabled(true);if(FixtureUpdateConfig.enabled())checkUpdate(false);}}
     }
 
     @Override protected void onDestroy(){

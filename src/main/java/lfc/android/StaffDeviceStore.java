@@ -23,12 +23,13 @@ final class StaffDeviceStore {
         byte[] bytes=MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.US_ASCII));StringBuilder s=new StringBuilder();
         for(byte b:bytes)s.append(String.format(java.util.Locale.ROOT,"%02x",b&255));return s.toString();
     }
-    StaffDeviceStore(Context context,StaffClient client)throws Exception{
-        String scope=hash(client.org()+"|"+client.event());
+    StaffDeviceStore(Context context,StaffClient client)throws Exception{this(context,client,null);}
+    StaffDeviceStore(Context context,StaffClient client,String selected)throws Exception{
+        String scope=hash(client.org()+"|"+client.event()+(selected==null?"":"|"+selected));
         SharedPreferences prefs=context.getSharedPreferences("lfc-staff-test-device",Context.MODE_PRIVATE);
         String found=prefs.getString(scope,null);
-        if(found==null){found=UUID.randomUUID().toString();if(!prefs.edit().putString(scope,found).commit())throw new IllegalStateException("Device ID unavailable");}
-        UUID.fromString(found);device=found;
+        if(found==null){found=selected==null?UUID.randomUUID().toString():selected;if(!prefs.edit().putString(scope,found).commit())throw new IllegalStateException("Device ID unavailable");}
+        UUID.fromString(found);if(selected!=null&&!selected.equals(found))throw new IllegalStateException("Profile device mismatch; preserve pending queue");device=found;
         String name=hash(client.actor()+"|"+client.org()+"|"+client.event()+"|"+device);
         Path dir=context.getFilesDir().toPath().resolve("staff-test-pending");Files.createDirectories(dir);
         Path path=dir.resolve(name+".lfc");

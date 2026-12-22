@@ -47,7 +47,7 @@ public final class StaffActivity extends Activity {
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE,WindowManager.LayoutParams.FLAG_SECURE);
-        if(!FixtureStaffConfig.enabled()){finish();return;}
+        if(!RuntimeBench.staffEnabled()){finish();return;}
         active=true;
         ScrollView scroll=new ScrollView(this);content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(16),dp(16),dp(16),dp(16));content.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
@@ -122,10 +122,10 @@ public final class StaffActivity extends Activity {
         final String st=staffProof.getText().toString(),rt=regProof.getText().toString();staffProof.setText("");regProof.setText("");
         if(st.isEmpty()||rt.isEmpty()){status.setText("Both native test proofs required.");return;}
         work(new Task<Connected>(){public Connected run()throws Exception{
-            if(client!=null)client.close();client=FixtureStaffConfig.open();clock=FixtureStaffConfig.clock();
+            if(client!=null)client.close();client=RuntimeBench.staff();clock=RuntimeBench.staffClock();
             if(client==null||clock==null)throw new IllegalStateException("Missing fixture");
             Map<String,Object> profile=client.connect(st,rt);
-            try{device=new StaffDeviceStore(StaffActivity.this,client);queue=device.queue.exists()?StaffQueue.reopen(device.queue,client,device.device,clock):null;
+            try{device=new StaffDeviceStore(StaffActivity.this,client,RuntimeBench.staffDevice());queue=device.queue.exists()?StaffQueue.reopen(device.queue,client,device.device,clock):null;
                 return new Connected(profile,state(),true);
             }catch(Exception unavailable){device=null;queue=null;return new Connected(profile,state(),false);}
         }},new Done<Connected>(){public void apply(Connected result){
