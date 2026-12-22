@@ -29,3 +29,5 @@ Portable public navigation and font/width lifecycle checks, native layout source
 
 - [004.03 public maps/media](docs/transactions/004.03-PUBLIC_MEDIA.md) uses current approved normalized Website PNG and metadata; real Java TLS plus actual SDK build.
 - [007 public in-app notices](docs/transactions/007-PUBLIC_NOTICES.md) has local optional news preference and read tracking, no push or protected mode. Remaining attendee/staff functions and notification transport require owner audience/policy decision.
+
+- [011 disposable test APK signing](docs/transactions/011-TEST_DISTRIBUTION.md): actual SDK output and official apksigner v2 verification using a newly generated disposable key; no official signature, device installation or update claim. Protected audience and notification delivery remain gated.
