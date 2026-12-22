@@ -4,7 +4,7 @@ import json,shutil,subprocess,sys,tempfile
 from xml.etree import ElementTree as ET
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"scripts"))
-from build import build
+from build import build,java_compiler
 
 
 def run(candidate):
@@ -14,8 +14,13 @@ def run(candidate):
         assert h1==h2 and a.read_bytes()==b.read_bytes()
         main=["java","-cp",str(a),"lfc.android.PortableMain"]
         info=json.loads(subprocess.check_output([*main,"test"],text=True,timeout=10))
-        assert info=={"service":"LFC-Android","version":"0.1.0-dev.1","foundation_version":"0.1.0-dev.18","profile":"test","audience":"public-only","authenticated":False,"network":"disabled"}
+        assert info=={"service":"LFC-Android","version":"0.1.0-dev.2","foundation_version":"0.1.0-dev.28","profile":"test","audience":"public-only","authenticated":False,"network":"disabled"}
         assert subprocess.run([*main,"production"],capture_output=True,timeout=10).returncode==2
+        classes=root/"test-classes";classes.mkdir()
+        subprocess.run([*java_compiler(),"-source","8","-target","8","-Xlint:all,-options","-Werror","-cp",str(a),
+            "-d",str(classes),str(ROOT/"tests/MobileShellTest.java")],check=True,timeout=30)
+        import os
+        subprocess.run(["java","-cp",str(a)+os.pathsep+str(classes),"lfc.android.MobileShellTest"],check=True,timeout=5)
         manifest=ET.parse(ROOT/"src/main/AndroidManifest.xml").getroot()
         android="{http://schemas.android.com/apk/res/android}"
         assert not manifest.findall("uses-permission")
