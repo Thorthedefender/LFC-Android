@@ -20,8 +20,8 @@ public final class AttendeeFlow implements AutoCloseable {
         @Override public String toString(){return name+" — "+money(price)+" ("+remaining+" remaining)";}
     }
     public static final class Account {
-        public final String name;public final boolean registered;
-        Account(String name,boolean registered){this.name=name;this.registered=registered;}
+        public final String name,attendeeId;public final boolean registered;
+        Account(String name,String attendeeId,boolean registered){this.name=name;this.attendeeId=attendeeId;this.registered=registered;}
     }
     public static final class Review {
         public final String order,state; public final long total;
@@ -59,9 +59,9 @@ public final class AttendeeFlow implements AutoCloseable {
     public Account connect(String proof)throws IOException{guard();client.connect(proof);guard();return account();}
     public Account account()throws IOException{
         guard();Object value=client.profile().get("profile");
-        if(value==null)return new Account("",false);
+        if(value==null)return new Account("","",false);
         if(!(value instanceof Map))throw new IOException("Invalid profile response");
-        return new Account(text((Map<?,?>)value,"display_name",100),true);
+        return new Account(text((Map<?,?>)value,"display_name",100),RegistrationTransport.id(text((Map<?,?>)value,"attendee_id",36)),true);
     }
     public Account register(String name)throws IOException{
         guard();Account existing=account(); if(existing.registered)return existing;

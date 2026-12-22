@@ -1,5 +1,6 @@
 """Actual Android native staff paired-proof test fixture with independent Staff and Reg packages."""
 from pathlib import Path
+import base64
 from hashlib import sha256
 from zipfile import ZipFile
 from threading import Thread
@@ -110,7 +111,7 @@ def run(candidate,staff,reg,interactive=False):
                 buyer=AttendeeAuthority(store,buyer_trust,BuyerProof(),clock=clock)
                 token=buyer_issuer.issue(new_id(),"reg.attendee.read-self reg.order.read-self").access
                 buyer_actor=buyer.onboard(token);session=buyer.open_session(token,"website-attendee")
-                repo.create_profile(scope,new_id(),buyer_actor,"Synthetic attendee","2027-12-01T00:00:00.000Z","2027-01-01T00:00:00.000Z")
+                attendee_id=new_id();repo.create_profile(scope,attendee_id,buyer_actor,"Synthetic attendee","2027-12-01T00:00:00.000Z","2027-01-01T00:00:00.000Z")
                 hold,cart,order,payment=[new_id() for _ in range(4)]
                 assert CatalogSales(store,buyer,staff_client,clock=clock).reserve(session.secret,token,session.client,scope,hold,tier,2)["status"]=="held"
                 orders=Orders(store,buyer,staff_client,clock=clock)
@@ -145,7 +146,7 @@ def run(candidate,staff,reg,interactive=False):
             classes=root/"classes";classes.mkdir()
             subprocess.run([*java_compiler(),"-source","8","-target","8","-Xlint:all,-options","-Werror","-cp",str(binary),"-d",str(classes),str(ROOT/"tests/StaffApiTest.java")],check=True,timeout=30)
             queue=root/"device";queue.mkdir(mode=0o700)
-            subprocess.run(["java","-cp",str(binary)+os.pathsep+str(classes),"lfc.android.StaffApiTest",console,gateway,org,event,str(cert),*paths,str(queue)],check=True,timeout=60)
+            subprocess.run(["java","-cp",str(binary)+os.pathsep+str(classes),"lfc.android.StaffApiTest",console,gateway,org,event,str(cert),*paths,str(queue),attendee_id,base64.b64encode(badge_key.public_key().public_bytes_raw()).decode()],check=True,timeout=90)
     return 0
 
 if __name__=="__main__":

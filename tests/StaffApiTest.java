@@ -1,6 +1,9 @@
 package lfc.android;
 
 import lfc.android.api.StaffClient;
+import lfc.android.api.StaffDesk;
+import lfc.android.api.StaffDeskStore;
+import lfc.android.api.BadgeDisplay;
 import lfc.android.api.CameraCredential;
 import io.nayuki.qrcodegen.QrCode;
 import java.nio.ByteBuffer;
@@ -98,7 +101,75 @@ public final class StaffApiTest {
             q=StaffQueue.reopen(storage,client,device,clock);check(q.confirmed()==1&&q.pending()==0);
             check("revoked".equals(client.revoke(device).get("state")));
             q.disableScans();q.discardSettled();check(!storage.exists());
+
+            // Actual Reg lookup and staff-initiated replacement. Exact selected badge,
+            // two stable identifiers and signature verification with the cohort issuer key.
+            BadgeDisplay verifier=new BadgeDisplay(args[2],args[3],Base64.getDecoder().decode(args[14]),clock);
+            BadgeDisplay.Verified oldBadge=verifier.verify(badge1);
+            client.connect(staff,otherReg);
+            try(StaffDesk badDesk=new StaffDesk(client,client.session(),verifier,()->true,clock)){
+                try{badDesk.lookup(args[13]);throw new AssertionError("Mismatched Reg actor read lookup");}catch(IOException expected){}
+            }
+            client.connect(staff,reg);
+            try(StaffDesk noVerifier=new StaffDesk(client,client.session(),null,()->true,clock)){
+                check(noVerifier.canLookup());noVerifier.lookup(args[13]);check(!noVerifier.canReissue());
+            }
+            Path replacementFile=root.resolve("replacement.lfc");
+            SecretKey replacementKey=gen.generateKey();
+            StaffDeskStore journal=new StaffDeskStore(replacementFile,replacementKey,client.actor(),args[2],args[3],device);
+            byte[] wrongDer=java.security.KeyPairGenerator.getInstance("Ed25519").generateKeyPair().getPublic().getEncoded();
+            BadgeDisplay wrongVerifier=new BadgeDisplay(args[2],args[3],Arrays.copyOfRange(wrongDer,wrongDer.length-32,wrongDer.length),clock);
+            String references;long priorRevision;
+            try(StaffDesk desk=new StaffDesk(client,client.session(),wrongVerifier,()->true,clock,journal)){
+                check(desk.canLookup()&&!desk.canReissue());
+                try{desk.lookup(id());throw new AssertionError("Unknown attendee lookup accepted");}catch(IOException expected){}
+                StaffDesk.Lookup found=desk.lookup(args[13]);check(found.attendee.equals(args[13])&&found.name.equals("Synthetic attendee"));
+                check(found.orders.size()==1&&found.orders.get(0).total==2000&&found.badges.size()==2);
+                StaffDesk.Badge chosen=null;for(StaffDesk.Badge badge:found.badges)if(badge.id.equals(oldBadge.badgeId))chosen=badge;
+                check(chosen!=null&&chosen.checkedIn&&chosen.revision==oldBadge.revision);priorRevision=chosen.revision;
+                Map<String,Object> good=client.lookup(args[13],id());
+                try{StaffDesk.parseLookup(good,id());throw new AssertionError("Wrong returned attendee accepted");}catch(IOException expected){}
+                Map<String,Object> incomplete=new java.util.LinkedHashMap<>();incomplete.put("delivery","responded");
+                try{StaffDesk.parseLookup(incomplete,args[13]);throw new AssertionError("Unacknowledged read accepted");}catch(IOException expected){}
+                desk.prepare(chosen);check(desk.hasPending()&&desk.canRetry()&&!desk.canLookup()&&!desk.canReissue());
+                references=desk.pendingReference();
+                try{desk.prepare(chosen);throw new AssertionError("Unresolved replacement overwritten");}catch(IOException expected){}
+                check(references.equals(desk.pendingReference()));
+                // Actual provider commits, but returned credential cannot be verified locally.
+                // Encrypted journal must survive a new StaffDesk instance after signout.
+                try{desk.submit();throw new AssertionError("Wrong badge key accepted");}catch(IOException expected){}
+                check(desk.hasPending()&&Files.exists(replacementFile)&&references.equals(desk.pendingReference()));
+            }
+            String[] lines=references.split("\n");String request=lines[1].substring(8),delivery=lines[2].substring(10);
+            byte[] sealedReplacement=Files.readAllBytes(replacementFile);
+            String ciphertext=new String(sealedReplacement,java.nio.charset.StandardCharsets.ISO_8859_1);
+            check(!ciphertext.contains(request)&&!ciphertext.contains(delivery)&&!ciphertext.contains(oldBadge.badgeId)&&!ciphertext.contains(badge1));
+            byte[] damagedReplacement=sealedReplacement.clone();damagedReplacement[damagedReplacement.length-1]^=1;Files.write(replacementFile,damagedReplacement);
+            try(StaffDesk tampered=new StaffDesk(client,client.session(),verifier,()->true,clock,journal)){
+                StaffDesk.Lookup stillReadable=tampered.lookup(args[13]);check(stillReadable.badges.size()==2&&!tampered.canReissue()&&!tampered.canRetry());
+            }
+            check(Arrays.equals(damagedReplacement,Files.readAllBytes(replacementFile)));Files.write(replacementFile,sealedReplacement);
+            StaffDeskStore wrongActorJournal=new StaffDeskStore(replacementFile,replacementKey,other.actor(),args[2],args[3],device);
+            try(StaffDesk wrongActor=new StaffDesk(other,other.session(),verifier,()->true,clock,wrongActorJournal)){
+                wrongActor.lookup(args[13]);check(!wrongActor.canReissue()&&!wrongActor.canRetry());
+            }
+            check(Arrays.equals(sealedReplacement,Files.readAllBytes(replacementFile)));
+            // Fresh verified login, same actor and device, exact encrypted replay.
+            client.connect(staff,reg);
+            try(StaffDesk resumed=new StaffDesk(client,client.session(),verifier,()->true,clock,journal)){
+                check(resumed.canRetry()&&!resumed.canLookup()&&references.equals(resumed.pendingReference()));
+                BadgeDisplay.Verified replacement=resumed.submit();
+                check(replacement.badgeId.equals(oldBadge.badgeId)&&replacement.revision==priorRevision+1&&!resumed.hasPending()&&!resumed.canReissue()&&!Files.exists(replacementFile));
+                Map<String,Object> committed=client.reissue(oldBadge.badgeId,request,delivery);
+                check("responded".equals(committed.get("delivery")));
+                String replacementToken=(String)((Map<?,?>)committed.get("result")).get("credential");
+                check(verifier.verify(replacementToken).revision==replacement.revision);
+                check("revoked-or-unknown".equals(((Map<?,?>)client.checkIn(id(),id(),badge1).get("result")).get("status")));
+                check("already-confirmed".equals(((Map<?,?>)client.checkIn(id(),id(),replacementToken).get("result")).get("status")));
+                StaffDesk.Lookup updated=resumed.lookup(args[13]);check(updated.badges.stream().anyMatch(b->b.id.equals(replacement.badgeId)&&b.revision==replacement.revision&&b.checkedIn));
+                now.set(1800001001L);check(!resumed.canLookup()&&!resumed.canReissue()&&!resumed.canRetry());now.set(1800000000L);
+            }
         }
-        System.out.println("Actual Android staff TLS paired proofs, actual decoded camera QR scan, duplicate, native enrollment, encrypted pending queue, tamper/actor denial, lost-ack reconciliation and revoke passed.");
+        System.out.println("Actual Android staff TLS paired proofs, actual decoded camera QR scan, duplicate, native enrollment, encrypted pending queue, tamper/actor denial, lost-ack reconciliation, revoke, exact registration lookup, signed badge replacement and replay without duplicate revision passed.");
     }
 }

@@ -23,6 +23,8 @@ import java.util.concurrent.Executors;
 import java.util.function.LongSupplier;
 import lfc.android.api.StaffClient;
 import lfc.android.api.StaffQueue;
+import lfc.android.api.StaffDesk;
+import lfc.android.api.BadgeDisplay;
 
 /** Non-exported separate staff synthetic mode. Scope and acknowledgement belong to providers. */
 public final class StaffActivity extends Activity {
@@ -30,10 +32,16 @@ public final class StaffActivity extends Activity {
     private volatile boolean active;
     private boolean busy,connected,closing;
     private StaffClient client;
+    private volatile StaffDesk desk;
+    private StaffDeskView deskView;
+    private final android.os.Handler expiryWatch=new android.os.Handler(android.os.Looper.getMainLooper());
     private StaffDeviceStore device;
     private StaffQueue queue;
     private LongSupplier clock;
-    private LinearLayout content;
+    private LinearLayout content,loginPanel,workspaceNav,shiftsPanel,admissionPanel,offlinePanel;
+    private Button shiftsTab,deskTab,admissionTab,offlineTab;
+    private int selectedSection=0;
+    private static final int SHIFTS=1,DESK=2,ADMISSION=3,OFFLINE=4;
     private EditText staffProof,regProof,credential;
     private Button cameraButton;
     private android.view.TextureView cameraView;
@@ -52,7 +60,7 @@ public final class StaffActivity extends Activity {
         ScrollView scroll=new ScrollView(this);content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(16),dp(16),dp(16),dp(16));content.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         TextView title=label("Staff operations — TEST ONLY",22);if(android.os.Build.VERSION.SDK_INT>=28)title.setAccessibilityHeading(true);
-        content.addView(title);content.addView(label("Separate staff and Reg MFA test proofs. Scans are authoritative only after provider confirmation. No production device enrollment.",16));
+
         staffProof=input("Synthetic Staff proof",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD,4096);
         regProof=input("Synthetic Reg staff proof",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD,4096);
         connect=button("Verify staff session");dashboard=label("",16);refreshShifts=button("Load scoped shifts");shifts=new Spinner(this);
@@ -62,7 +70,25 @@ public final class StaffActivity extends Activity {
         scan=button("Online check-in");enroll=button("Enroll test device");lease=button("Get new five-minute offline lease");pending=button("Queue offline scan — pending only");
         sync=button("Reconcile pending scans");revoke=button("Revoke this test device");discard=button("Remove settled local queue");queueState=label("",16);
         status=label("Enter synthetic proofs.",16);status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);exit=button("Sign out and return to public information");
-        for(View v:new View[]{staffProof,regProof,connect,dashboard,refreshShifts,shifts,shiftApply,cameraButton,credential,scan,enroll,lease,pending,sync,revoke,discard,queueState,status,exit})content.addView(v);
+        loginPanel=panel();loginPanel.addView(label("Separate staff and Reg MFA test proofs. Scans are authoritative only after provider confirmation. No production device enrollment.",16));
+        for(View v:new View[]{staffProof,regProof,connect})loginPanel.addView(v);content.addView(loginPanel);
+        content.addView(dashboard);
+        workspaceNav=panel();TextView navTitle=label("Staff workspaces",20);if(android.os.Build.VERSION.SDK_INT>=28)navTitle.setAccessibilityHeading(true);workspaceNav.addView(navTitle);
+        shiftsTab=button("Shifts");deskTab=button("Registration desk");admissionTab=button("Admission");offlineTab=button("Offline device");
+        workspaceNav.addView(navRow(shiftsTab,deskTab));workspaceNav.addView(navRow(admissionTab,offlineTab));content.addView(workspaceNav);
+        shiftsPanel=panel();heading(shiftsPanel,"Assigned-scope shifts");for(View v:new View[]{refreshShifts,shifts,shiftApply})shiftsPanel.addView(v);content.addView(shiftsPanel);
+        deskView=new StaffDeskView(this);content.addView(deskView.section);
+        admissionPanel=panel();heading(admissionPanel,"Badge admission");for(View v:new View[]{cameraButton,credential,scan})admissionPanel.addView(v);content.addView(admissionPanel);
+        offlinePanel=panel();heading(offlinePanel,"Offline device and pending scans");
+        for(View v:new View[]{enroll,lease,pending,sync,revoke,discard,queueState})offlinePanel.addView(v);content.addView(offlinePanel);content.addView(exit);
+        shiftsTab.setOnClickListener(new View.OnClickListener(){public void onClick(View v){selectSection(SHIFTS);}});
+        deskTab.setOnClickListener(new View.OnClickListener(){public void onClick(View v){selectSection(DESK);}});
+        admissionTab.setOnClickListener(new View.OnClickListener(){public void onClick(View v){selectSection(ADMISSION);}});
+        offlineTab.setOnClickListener(new View.OnClickListener(){public void onClick(View v){selectSection(OFFLINE);}});
+        deskView.lookup.setOnClickListener(new View.OnClickListener(){public void onClick(View v){deskLookup();}});
+        deskView.reissue.setOnClickListener(new View.OnClickListener(){public void onClick(View v){confirmReplacement();}});
+        deskView.retry.setOnClickListener(new View.OnClickListener(){public void onClick(View v){submitReplacement();}});
+        deskView.observeSelection(new Runnable(){public void run(){controls();}});
         connect.setOnClickListener(new View.OnClickListener(){public void onClick(View v){connect();}});
         refreshShifts.setOnClickListener(new View.OnClickListener(){public void onClick(View v){shifts();}});
         shiftApply.setOnClickListener(new View.OnClickListener(){public void onClick(View v){apply();}});
@@ -74,12 +100,41 @@ public final class StaffActivity extends Activity {
         sync.setOnClickListener(new View.OnClickListener(){public void onClick(View v){sync();}});
         revoke.setOnClickListener(new View.OnClickListener(){public void onClick(View v){confirmRevoke();}});
         discard.setOnClickListener(new View.OnClickListener(){public void onClick(View v){discard();}});
-        exit.setOnClickListener(new View.OnClickListener(){public void onClick(View v){leave();finish();}});
+        exit.setOnClickListener(new View.OnClickListener(){public void onClick(View v){requestExit();}});
         shifts.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
             public void onItemSelected(android.widget.AdapterView<?> p,View v,int pos,long id){controls();}
             public void onNothingSelected(android.widget.AdapterView<?> p){controls();}
         });
-        scroll.addView(content);setContentView(scroll);controls();
+        LinearLayout page=panel(),header=panel();header.setPadding(dp(16),dp(12),dp(16),dp(8));header.addView(title);header.addView(status);
+        page.addView(header);scroll.addView(content);page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));setContentView(page);controls();expiryWatch.postDelayed(expiryCheck,1000);
+    }
+    private final Runnable expiryCheck=new Runnable(){public void run(){
+        if(!active)return;
+        if(connected&&!busy&&desk!=null&&!desk.valid()){leave();finish();return;}
+        expiryWatch.postDelayed(this,1000);
+    }};
+    private LinearLayout panel(){LinearLayout layout=new LinearLayout(this);layout.setOrientation(LinearLayout.VERTICAL);layout.setSaveEnabled(false);return layout;}
+    private LinearLayout navRow(Button a,Button b){LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);row.addView(a,new LinearLayout.LayoutParams(0,-2,1));row.addView(b,new LinearLayout.LayoutParams(0,-2,1));return row;}
+    private void heading(LinearLayout panel,String text){TextView label=label(text,20);if(android.os.Build.VERSION.SDK_INT>=28)label.setAccessibilityHeading(true);panel.addView(label);}
+    private boolean hint(String action){return desk!=null&&desk.hint(action);}
+    private void selectSection(int section){
+        if(!active||busy||!connected)return;stopCamera();
+        if(selectedSection==DESK&&section!=DESK)deskView.clearResult();
+        selectedSection=section;controls();
+    }
+    private void navigation(boolean idle,boolean replacementPending){
+        boolean shift=connected&&hint("staff.shift.read"),registration=connected&&(hint("reg.attendee.lookup")||replacementPending);
+        boolean admission=connected&&hint("reg.badge.checkin");
+        boolean offline=admission||connected&&cached;
+        if(selectedSection==0&&connected)selectedSection=replacementPending?DESK:admission?ADMISSION:shift?SHIFTS:registration?DESK:offline?OFFLINE:0;
+        loginPanel.setVisibility(connected?View.GONE:View.VISIBLE);dashboard.setVisibility(connected?View.VISIBLE:View.GONE);
+        workspaceNav.setVisibility(connected?View.VISIBLE:View.GONE);
+        shiftsTab.setEnabled(idle&&shift);deskTab.setEnabled(idle&&registration);admissionTab.setEnabled(idle&&admission);offlineTab.setEnabled(idle&&offline);
+        shiftsTab.setSelected(selectedSection==SHIFTS);deskTab.setSelected(selectedSection==DESK);admissionTab.setSelected(selectedSection==ADMISSION);offlineTab.setSelected(selectedSection==OFFLINE);
+        shiftsPanel.setVisibility(shift&&selectedSection==SHIFTS?View.VISIBLE:View.GONE);
+        deskView.section.setVisibility(registration&&selectedSection==DESK?View.VISIBLE:View.GONE);
+        admissionPanel.setVisibility(admission&&selectedSection==ADMISSION?View.VISIBLE:View.GONE);
+        offlinePanel.setVisibility(offline&&selectedSection==OFFLINE?View.VISIBLE:View.GONE);
     }
     private int dp(int v){return (int)(v*getResources().getDisplayMetrics().density+.5f);}
     private TextView label(String text,int size){TextView v=new TextView(this);v.setText(text);v.setTextSize(size);v.setSaveEnabled(false);return v;}
@@ -90,13 +145,14 @@ public final class StaffActivity extends Activity {
         v.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);return v;
     }
     private void controls(){
-        boolean idle=active&&!busy;connect.setEnabled(idle&&!connected);staffProof.setEnabled(idle&&!connected);regProof.setEnabled(idle&&!connected);
-        refreshShifts.setEnabled(idle&&connected);shifts.setEnabled(idle&&connected);shiftApply.setEnabled(idle&&connected&&shifts.getSelectedItem()!=null);
-        cameraButton.setEnabled(idle&&connected&&!onlineUnknown);
-        credential.setEnabled(idle&&connected&&!onlineUnknown&&camera==null);scan.setEnabled(idle&&connected&&camera==null);enroll.setEnabled(idle&&connected&&device!=null);
-        lease.setEnabled(idle&&connected&&device!=null&&!cached);pending.setEnabled(idle&&connected&&canScan&&!onlineUnknown&&camera==null);
+        boolean idle=active&&!busy;boolean replacementPending=desk!=null&&desk.hasPending();connect.setEnabled(idle&&!connected);staffProof.setEnabled(idle&&!connected);regProof.setEnabled(idle&&!connected);
+        refreshShifts.setEnabled(idle&&connected&&hint("staff.shift.read"));shifts.setEnabled(idle&&connected&&hint("staff.shift.read"));shiftApply.setEnabled(idle&&connected&&hint("staff.shift.read")&&shifts.getSelectedItem()!=null);
+        cameraButton.setEnabled(idle&&connected&&!onlineUnknown&&!replacementPending);
+        credential.setEnabled(idle&&connected&&!onlineUnknown&&!replacementPending&&camera==null);scan.setEnabled(idle&&connected&&!replacementPending&&camera==null);enroll.setEnabled(idle&&connected&&device!=null);
+        lease.setEnabled(idle&&connected&&device!=null&&!cached&&!replacementPending);pending.setEnabled(idle&&connected&&canScan&&!onlineUnknown&&!replacementPending&&camera==null);
         sync.setEnabled(idle&&connected&&hasPending);revoke.setEnabled(idle&&connected&&device!=null);
-        discard.setEnabled(idle&&connected&&cached&&!hasPending);
+        discard.setEnabled(idle&&connected&&cached&&!hasPending&&!replacementPending);
+        if(deskView!=null){deskView.controls(connected,idle,desk,!onlineUnknown&&!hasPending);navigation(idle,replacementPending);}
     }
     private interface Task<T>{T run()throws Exception;}
     private interface Done<T>{void apply(T value);}
@@ -108,6 +164,7 @@ public final class StaffActivity extends Activity {
             final T result=value;final boolean ok=good;
             runOnUiThread(new Runnable(){public void run(){
                 if(!active||isDestroyed())return;busy=false;
+                if(connected&&desk!=null&&!desk.valid()){leave();finish();return;}
                 if(ok)try{done.apply(result);}catch(RuntimeException invalid){status.setText("Unexpected response; reconnect.");}
                 else status.setText("Denied, unavailable or uncertain. Pending operations are not confirmed. Retry the exact operation or reconnect.");
                 controls();
@@ -122,16 +179,58 @@ public final class StaffActivity extends Activity {
         final String st=staffProof.getText().toString(),rt=regProof.getText().toString();staffProof.setText("");regProof.setText("");
         if(st.isEmpty()||rt.isEmpty()){status.setText("Both native test proofs required.");return;}
         work(new Task<Connected>(){public Connected run()throws Exception{
-            if(client!=null)client.close();client=RuntimeBench.staff();clock=RuntimeBench.staffClock();
+            if(desk!=null)desk.close();if(client!=null)client.close();client=RuntimeBench.staff();clock=RuntimeBench.staffClock();
             if(client==null||clock==null)throw new IllegalStateException("Missing fixture");
             Map<String,Object> profile=client.connect(st,rt);
-            try{device=new StaffDeviceStore(StaffActivity.this,client,RuntimeBench.staffDevice());queue=device.queue.exists()?StaffQueue.reopen(device.queue,client,device.device,clock):null;
-                return new Connected(profile,state(),true);
-            }catch(Exception unavailable){device=null;queue=null;return new Connected(profile,state(),false);}
+            BadgeDisplay badgeVerifier=null;
+            try{if(RuntimeBench.badgeEnabled())badgeVerifier=RuntimeBench.badge();}catch(Exception unavailable){/* Lookup remains available; reissue needs verifier. */}
+            boolean localReady=false;
+            try{device=new StaffDeviceStore(StaffActivity.this,client,RuntimeBench.staffDevice());queue=device.queue.exists()?StaffQueue.reopen(device.queue,client,device.device,clock):null;localReady=true;}
+            catch(Exception unavailable){device=null;queue=null;}
+            try{desk=new StaffDesk(client,profile,badgeVerifier,new java.util.function.BooleanSupplier(){public boolean getAsBoolean(){return active;}},clock,device==null?null:device.desk);}
+            catch(Exception invalid){client.close();throw invalid;}
+            return new Connected(profile,state(),localReady);
         }},new Done<Connected>(){public void apply(Connected result){
             connected=true;dashboard.setText("Verified staff MFA: "+result.session.get("role")+"\nEvent: "+result.session.get("event_label")+"\nReg proof checked separately on each admission operation.");
             render(result.queue);status.setText(result.localReady?"Staff session verified.":"Staff verified; encrypted local device storage unavailable. Online only.");
         }});
+    }
+    private void deskLookup(){
+        if(desk==null||!desk.canLookup())return;
+        final String reference=deskView.reference.getText().toString().trim();
+        if(!reference.matches("[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}")){status.setText("Enter the exact attendee registration UUID.");return;}
+        deskView.clearResult();
+        work(new Task<StaffDesk.Lookup>(){public StaffDesk.Lookup run()throws Exception{return desk.lookup(reference);}},new Done<StaffDesk.Lookup>(){public void apply(StaffDesk.Lookup row){deskView.show(row);status.setText("Scoped Reg registration loaded. Select a badge to review replacement.");}});
+    }
+    private void confirmReplacement(){
+        if(desk==null||!desk.canReissue()||onlineUnknown||hasPending||busy)return;
+        final StaffDesk.Badge badge=deskView.selected();if(badge==null)return;
+        new AlertDialog.Builder(this).setTitle("Replace this synthetic badge?")
+            .setMessage("Badge "+badge.id+" • revision "+badge.revision+"\nReg will revoke the currently active credential for the selected badge and issue a replacement. The revision shown is the last observed value. Existing admission status is unchanged. Any cached offline scan lease will be disabled. This is a synthetic test operation only.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Confirm replacement",new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface dialog,int which){
+                if(!active||busy||hasPending||onlineUnknown)return;
+                try{desk.prepare(badge);deskView.clearQr();submitReplacement();}
+                catch(Exception unavailable){status.setText("Verified badge selection unavailable. Refresh lookup.");controls();}
+            }}).show();
+    }
+    private static final class Replacement{
+        final BadgeDisplay.Verified badge;final QueueState state;final long duration;
+        Replacement(BadgeDisplay.Verified badge,QueueState state,long duration){this.badge=badge;this.state=state;this.duration=duration;}
+    }
+    private void submitReplacement(){
+        if(desk==null||!desk.canRetry()||busy||onlineUnknown||hasPending)return;
+        // Invalidate the local scan lease before the reissue may reach Reg.
+        if(queue!=null){queue.disableScans();canScan=false;}
+        deskView.clearQr();
+        work(new Task<Replacement>(){public Replacement run()throws Exception{BadgeDisplay.Verified next=desk.submit();return new Replacement(next,state(),desk.displayMillis());}},
+            new Done<Replacement>(){public void apply(Replacement next){render(next.state);deskView.render(next.badge,next.duration);status.setText("Reg confirmed a replacement. Refresh the registration before another replacement; no admission was recorded.");}});
+    }
+    private void requestExit(){
+        if(desk!=null&&desk.hasPending()){
+            new AlertDialog.Builder(this).setTitle("Unresolved badge replacement")
+                .setMessage("The result is not confirmed. The encrypted journal retains sent replacement references for the same actor, event and device. Reconnect with fresh proofs to retry the exact operation. Leave and clear the protected display?")
+                .setNegativeButton("Stay",null).setPositiveButton("Leave test workspace",new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int x){leave();finish();}}).show();
+        }else{leave();finish();}
     }
     private static final class Shift{
         final String id,name,starts,ends;
@@ -154,12 +253,12 @@ public final class StaffActivity extends Activity {
     }
     private void toggleCamera(){
         if(camera!=null){stopCamera();controls();return;}
-        if(!active||busy||!connected||onlineUnknown)return;
+        if(!active||busy||!connected||onlineUnknown||(desk!=null&&desk.hasPending()))return;
         if(checkSelfPermission(android.Manifest.permission.CAMERA)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
             status.setText("Enable camera from the public staff-camera button before sign-in; manual scanner remains available.");return;
         }
         credential.setText("");cameraView=new android.view.TextureView(this);cameraView.setContentDescription("Live test camera preview; no image is saved");
-        int position=content.indexOfChild(cameraButton);content.addView(cameraView,position+1,new LinearLayout.LayoutParams(-1,dp(300)));
+        int position=admissionPanel.indexOfChild(cameraButton);admissionPanel.addView(cameraView,position+1,new LinearLayout.LayoutParams(-1,dp(300)));
         camera=new StaffCamera(this,cameraView,new StaffCamera.Result(){
             public void decoded(String token){if(!active||!connected||busy||onlineUnknown)return;stopCamera();credential.setText(token);status.setText("QR text captured, not admitted. Choose online check-in or queue explicitly.");controls();}
             public void unavailable(){stopCamera();if(active){status.setText("Camera unavailable. Manual scanner still available.");controls();}}
@@ -167,7 +266,7 @@ public final class StaffActivity extends Activity {
         cameraButton.setText("Close test camera");status.setText("Aim at a signed LFC QR badge. No admission until you choose an action.");controls();
     }
     private void stopCamera(){
-        if(camera!=null){camera.close();camera=null;}if(cameraView!=null){content.removeView(cameraView);cameraView=null;}
+        if(camera!=null){camera.close();camera=null;}if(cameraView!=null){admissionPanel.removeView(cameraView);cameraView=null;}
         if(cameraButton!=null)cameraButton.setText("Open test camera");
     }
     private void online(){
@@ -228,11 +327,12 @@ public final class StaffActivity extends Activity {
             new Done<QueueState>(){public void apply(QueueState q){render(q);status.setText("Settled local cache removed. No Reg records changed.");}});
     }
     private void leave(){
-        if(closing)return;closing=true;active=false;stopCamera();
+        if(closing)return;closing=true;active=false;expiryWatch.removeCallbacks(expiryCheck);stopCamera();
+        if(deskView!=null)deskView.clear();
         if(content!=null)content.removeAllViews();
         if(staffProof!=null)staffProof.setText("");if(regProof!=null)regProof.setText("");if(credential!=null)credential.setText("");
         if(dashboard!=null)dashboard.setText("");if(queueState!=null)queueState.setText("");scanValue=null;scanId=null;operationId=null;
-        worker.execute(new Runnable(){public void run(){if(queue!=null){queue.disableScans();queue=null;}if(client!=null){client.close();client=null;}}});worker.shutdown();
+        worker.execute(new Runnable(){public void run(){if(queue!=null){queue.disableScans();queue=null;}if(desk!=null){desk.close();desk=null;}if(client!=null){client.close();client=null;}}});worker.shutdown();
     }
     @Override protected void onPause(){leave();if(!isFinishing())finish();super.onPause();}
     @Override protected void onDestroy(){leave();super.onDestroy();}
