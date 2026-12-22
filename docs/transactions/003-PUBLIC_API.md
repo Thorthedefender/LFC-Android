@@ -1,0 +1,7 @@
+# Android 003 — Public typed HTTPS consumer (protected audience still pending)
+
+Actual Java public client, explicit literal loopback test HTTPS origin, OS/Java verified TLS and hostname verification, no redirects or credential forwarding, bounded timeout/response. LFC bounded JSON value reader accepts only integer JSON profile, validates UTF-8 and escaped scalar pairs, rejects duplicate keys, oversize/deep/noninteger or invalid structure. Typed exact Staff public program fields and scoped event UUID/time projection, no private attendee/staff records or client-supplied roles. Independently pinned Staff dev.16 package and exact public contract; actual API test uses separately verified Foundation Python artifact to run owning Staff test TLS provider.
+
+Manifest requests only INTERNET for public development endpoint and continues denying cleartext/backup. Protected account/MFA, session storage, account recovery, device enrollment and role modes are not enabled without Thor's Android audience decision. No real endpoint configured in Android Activity yet, no network permission for private data.
+
+Run portable deterministic test and actual test API: python tests/public_api.py /path/to/candidate /path/to/pinned-staff-dev.16.pyz. Java client compiles and actually consumes approved Staff panel via verified TLS, rejects invalid JSON, non-public route, cleartext origin and untrusted certificate. Android SDK/device and actual target API/runtime still require acceptance. No Actions or production.

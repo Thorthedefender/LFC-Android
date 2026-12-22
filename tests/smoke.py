@@ -14,7 +14,7 @@ def run(candidate):
         assert h1==h2 and a.read_bytes()==b.read_bytes()
         main=["java","-cp",str(a),"lfc.android.PortableMain"]
         info=json.loads(subprocess.check_output([*main,"test"],text=True,timeout=10))
-        assert info=={"service":"LFC-Android","version":"0.1.0-dev.2","foundation_version":"0.1.0-dev.28","profile":"test","audience":"public-only","authenticated":False,"network":"disabled"}
+        assert info=={"service":"LFC-Android","version":"0.1.0-dev.3","foundation_version":"0.1.0-dev.38","profile":"test","audience":"public-only","authenticated":False,"network":"disabled"}
         assert subprocess.run([*main,"production"],capture_output=True,timeout=10).returncode==2
         classes=root/"test-classes";classes.mkdir()
         subprocess.run([*java_compiler(),"-source","8","-target","8","-Xlint:all,-options","-Werror","-cp",str(a),
@@ -23,7 +23,7 @@ def run(candidate):
         subprocess.run(["java","-cp",str(a)+os.pathsep+str(classes),"lfc.android.MobileShellTest"],check=True,timeout=5)
         manifest=ET.parse(ROOT/"src/main/AndroidManifest.xml").getroot()
         android="{http://schemas.android.com/apk/res/android}"
-        assert not manifest.findall("uses-permission")
+        assert [p.get(android+"name") for p in manifest.findall("uses-permission")]==["android.permission.INTERNET"]
         app=manifest.find("application")
         assert app.get(android+"allowBackup")=="false" and app.get(android+"usesCleartextTraffic")=="false"
         bad=root/"bad";shutil.copytree(candidate,bad)

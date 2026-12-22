@@ -1,6 +1,6 @@
 # LFC-Android
 
-LFC native Android application, **public-only development** until Thor confirms the protected attendee/staff audience. Development 0.1.0-dev.2 (Transaction 002 public navigation and native responsive layout). Native SDK Activity uses standard Android controls; the independently testable Java core consumes the exact Foundation dev.18 portable public view. No account, private data, permission request, live network or staff operation.
+LFC native Android application, **public-only development** until Thor confirms the protected attendee/staff audience. Development 0.1.0-dev.3 (Transaction 003 public typed HTTPS client). Native SDK Activity uses standard Android controls; the independently testable Java core consumes the exact Foundation dev.18 portable public view. No account, private data, live network or staff operation. Only standard INTERNET permission for scoped public TLS development client.
 
 ```sh
 python scripts/build.py --candidate /path/to/foundation-candidate --output-dir dist/portable --mode portable
@@ -18,5 +18,6 @@ API 35/min API 26 are provisional development settings, not final distribution p
 - [Scope plan](docs/BUILD_SCOPE_PLAN.md)
 - [001 scaffold evidence](docs/transactions/001-ANDROID_SCAFFOLD.md)
 - [002 navigation/lifecycle evidence](docs/transactions/002-MOBILE_PRESENTATION.md)
+- [003 public API evidence](docs/transactions/003-PUBLIC_API.md)
 
-Portable public navigation and font/width lifecycle checks, native layout source with responsive row/stack, OS text/button semantics, saved public route on rotation. Actual rotation/foldable/accessibility remains target device gate. Next 003 public API client and protected-audience decision. Protected client modes require owner audience decision and owning backend authorization. No GitHub Actions without prior approval.
+Portable public navigation and font/width lifecycle checks, native layout source with responsive row/stack, OS text/button semantics, saved public route on rotation. Actual rotation/foldable/accessibility remains target device gate. Actual bounded typed Java public schedule client against exact pinned Staff provider TLS (portable runtime executed), strict event selection and no redirects/untrusted certificates. Test with isolated pinned Foundation and Staff dev.16 using python tests/public_api.py. Android protected audience, native credential access and live issuer remain undecided. Next 004 public schedule content and cache/freshness. Protected client modes require owner audience decision and owning backend authorization. No GitHub Actions without prior approval.
