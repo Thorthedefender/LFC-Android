@@ -1,0 +1,17 @@
+{
+  "provider": "LFC-Staff-System",
+  "version": "0.1.0-dev.19",
+  "source_commit": "7590e81f97527daa24c3eaf882a007032deac593",
+  "artifact_sha256": "456157cbf581de8d1f9dd4ce0bd97012e11984f12495b4646f57d6a23f9ae5d7",
+  "contracts": {
+    "staff-android-console-v1.json": {
+      "path": "staff_system/console/android-console-v1.json",
+      "sha256": "b3a138f1d66f0a2b59da93269aa45ba4711adf2c0da87b0c9ae6240bd95904f0"
+    },
+    "staff-android-gateway-v1.json": {
+      "path": "staff_system/offline/android-gateway-v1.json",
+      "sha256": "1531dce62caeced2e6a3c8faea1b5ffcb038db1fc7755937d19247d07271aca9"
+    }
+  },
+  "status": "development-only"
+}

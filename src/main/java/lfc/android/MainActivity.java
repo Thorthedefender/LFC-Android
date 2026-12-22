@@ -72,6 +72,13 @@ public final class MainActivity extends Activity {
             }});
             content.addView(attendee);
         }
+        if(FixtureStaffConfig.enabled()){
+            Button staff=button("Staff operations — synthetic test");
+            staff.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){
+                startActivity(new android.content.Intent(MainActivity.this,StaffActivity.class));
+            }});
+            content.addView(staff);
+        }
         scroll.addView(content);setContentView(scroll);
         configure();render();
     }
@@ -100,7 +107,7 @@ public final class MainActivity extends Activity {
         gallery.removeAllViews();inbox=null;
         heading.setText("notices".equals(view)?"Public notices":"media".equals(view)?"Maps & media":destination==MobileShell.Destination.SCHEDULE?"Event schedule":"Louisiana Furry Convention");
         description.setText(destination==MobileShell.Destination.SCHEDULE?
-            "No published schedule is connected yet.":"Public development preview. Staff operations are not enabled; attendee test mode is available only in a configured fixture APK.");
+            "No published schedule is connected yet.":"Public development preview. Attendee and staff test modes are available only in separately configured fixture APKs.");
         status.setText(application.status());
         final int request=++generation;final boolean news=optionalNews.isChecked();
         if(feed!=null&&destination!=null){

@@ -16,7 +16,7 @@ def run(candidate):
         with ZipFile(a) as z:assert b"Project Nayuki" in z.read("META-INF/LICENSE-NAYUKI.txt")
         main=["java","-cp",str(a),"lfc.android.PortableMain"]
         info=json.loads(subprocess.check_output([*main,"test"],text=True,timeout=10))
-        assert info=={"service":"LFC-Android","version":"0.1.0-dev.10","foundation_version":"0.1.0-dev.18","profile":"test","audience":"public-only","authenticated":False,"network":"disabled"}
+        assert info=={"service":"LFC-Android","version":"0.1.0-dev.11","foundation_version":"0.1.0-dev.18","profile":"test","audience":"public-only","authenticated":False,"network":"disabled"}
         assert subprocess.run([*main,"production"],capture_output=True,timeout=10).returncode==2
         classes=root/"test-classes";classes.mkdir()
         subprocess.run([*java_compiler(),"-source","8","-target","8","-Xlint:all,-options","-Werror","-cp",str(a),
@@ -28,6 +28,7 @@ def run(candidate):
         assert [p.get(android+"name") for p in manifest.findall("uses-permission")]==["android.permission.INTERNET"]
         app=manifest.find("application")
         assert app.get(android+"allowBackup")=="false" and app.get(android+"usesCleartextTraffic")=="false"
+        protected={a.get(android+"name"):a.get(android+"exported") for a in app.findall("activity")};assert protected[".AttendeeActivity"]==protected[".StaffActivity"]=="false"
         bad=root/"bad";shutil.copytree(candidate,bad)
         with next(bad.glob("*-shared.zip")).open("ab") as stream:stream.write(b"tampered")
         try:build(bad,root/"invalid","portable")

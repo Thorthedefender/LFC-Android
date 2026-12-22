@@ -45,5 +45,20 @@ def run(candidate,sdk):
             try:build(candidate,root/("bad"+str(i)),"apk",sdk,"35.0.0",None,attendee)
             except ValueError:pass
             else:raise AssertionError("Unsafe attendee fixture accepted")
-        print("Actual default unsigned APK reproducibility, DEX, manifest, alignment, explicit protected fixture and unsafe fixture denial. No install/device claim.")
+        staff=root/"staff.json"
+        staff_raw={"console_origin":"https://127.0.0.1:18084","offline_origin":"https://127.0.0.1:18085","org_id":raw["org_id"],
+                   "event_id":raw["event_id"],"test_ca_file":str(cert),"fixture_epoch":1800000000,"fixture_created_epoch_ms":time.time_ns()//1000000}
+        staff.write_text(json.dumps(staff_raw))
+        apk,staffhash=build(candidate,root/"staff","apk",sdk,"35.0.0",None,None,staff)
+        assert staffhash not in (h,h3,h4)
+        subprocess.run([str(tools/"zipalign"),"-c","4",str(apk)],check=True,timeout=15)
+        with ZipFile(apk) as archive:
+            dex=archive.read("classes.dex");assert b"StaffActivity" in dex and b"StaffDeviceStore" in dex and b"https://127.0.0.1:18084" in dex
+        manifest=subprocess.check_output([str(tools/"aapt2"),"dump","xmltree","--file","AndroidManifest.xml",str(apk)],text=True,timeout=15)
+        assert ".StaffActivity" in manifest and "android:exported" in manifest
+        staff.write_text(json.dumps({**staff_raw,"staff_proof":"prohibited"}))
+        try:build(candidate,root/"bad-staff","apk",sdk,"35.0.0",None,None,staff)
+        except ValueError:pass
+        else:raise AssertionError("Staff proof embedded in fixture accepted")
+        print("Actual default unsigned APK reproducibility, DEX, manifest, alignment, attendee and staff protected fixture builds and unsafe fixture denial. No install/device claim.")
 if __name__=="__main__":run(Path(sys.argv[1]),Path(sys.argv[2]))
