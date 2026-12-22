@@ -24,16 +24,28 @@ public final class PublicTransport {
 
     public byte[] getBytes(String path) throws IOException {
         if(path==null||!(path.matches("/public/v1/events/[a-f0-9-]{36}/(program|vendors)")||path.matches("/public/v1/orgs/[a-f0-9-]{36}/events/[a-f0-9-]{36}/content")))throw new IllegalArgumentException("Invalid public route");
+        return bytes(path,"application/json",262144);
+    }
+    public byte[] getImage(PublicContent.Media asset) throws IOException {
+        if(asset==null||!asset.path.matches("/events/[a-f0-9-]{36}/[a-f0-9-]{36}/media/[a-f0-9-]{36}\\.png"))throw new IllegalArgumentException("Invalid media path");
+        byte[] raw=bytes(asset.path,"image/png",8*1024*1024);
+        if(raw.length<33||raw[0]!=(byte)137||raw[1]!=80||raw[2]!=78||raw[3]!=71||raw[4]!=13||raw[5]!=10||raw[6]!=26||raw[7]!=10
+            ||raw[12]!=73||raw[13]!=72||raw[14]!=68||raw[15]!=82)throw new IOException("Invalid PNG");
+        java.nio.ByteBuffer header=java.nio.ByteBuffer.wrap(raw);int width=header.getInt(16),height=header.getInt(20);
+        if(width<1||width>2048||height<1||height>2048)throw new IOException("Invalid PNG dimensions");
+        return raw;
+    }
+    private byte[] bytes(String path,String type,int max) throws IOException {
         HttpsURLConnection conn=(HttpsURLConnection)origin.resolve(path).toURL().openConnection();
         conn.setSSLSocketFactory(context.getSocketFactory());
         // Keep default strict HTTPS hostname verification.
         conn.setInstanceFollowRedirects(false);conn.setConnectTimeout(3000);conn.setReadTimeout(3000);
-        conn.setRequestMethod("GET");conn.setRequestProperty("Accept","application/json");
+        conn.setRequestMethod("GET");conn.setRequestProperty("Accept",type);
         try{
-            if(conn.getResponseCode()!=200||!"application/json".equals(conn.getContentType()))throw new IOException("Public provider unavailable");
+            if(conn.getResponseCode()!=200||!type.equals(conn.getContentType()))throw new IOException("Public provider unavailable");
             try(InputStream stream=conn.getInputStream();ByteArrayOutputStream result=new ByteArrayOutputStream()){
                 byte[] buffer=new byte[4096];int n;
-                while((n=stream.read(buffer))!=-1){if(result.size()+n>262144)throw new IOException("Response too large");result.write(buffer,0,n);}
+                while((n=stream.read(buffer))!=-1){if(result.size()+n>max)throw new IOException("Response too large");result.write(buffer,0,n);}
                 return result.toByteArray();
             }
         }finally{conn.disconnect();}

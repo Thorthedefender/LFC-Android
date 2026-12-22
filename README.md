@@ -1,6 +1,6 @@
 # LFC-Android
 
-LFC native Android application, **public-only development** until Thor confirms the protected attendee/staff audience. Development 0.1.0-dev.6 (Transaction 004 public schedule/vendor and advisory offline cache). Native SDK Activity compiles using standard Android controls; the independently testable Java core consumes the exact Foundation dev.18 portable public view. No account, private data, live network or staff operation. Only standard INTERNET permission for scoped public TLS development client.
+LFC native Android application, **public-only development** until Thor confirms the protected attendee/staff audience. Development 0.1.0-dev.7 (Transaction 004 public schedule/vendor and advisory offline cache). Native SDK Activity compiles using standard Android controls; the independently testable Java core consumes the exact Foundation dev.18 portable public view. No account, private data, live network or staff operation. Only standard INTERNET permission for scoped public TLS development client.
 
 ```sh
 python scripts/build.py --candidate /path/to/foundation-candidate --output-dir dist/portable --mode portable
@@ -26,3 +26,6 @@ Portable public navigation and font/width lifecycle checks, native layout source
 - [004.01 public editorial content](docs/transactions/004.01-PUBLIC_CONTENT.md): verified Website pages, media alt text/attribution, and exact event binding. Native Activity has explicit fixture-only feed configuration; default build stays disconnected. No private account access.
 
 - [004.02 actual SDK build evidence](docs/transactions/004.02-NATIVE_BUILD.md): official API 35/build-tools 35.0.0 toolchain, actual unsigned APK assembly and structural validation. Use `python tests/native_build.py /path/to/foundation-candidate /path/to/android-sdk`. See `config/android-toolchain-test.json` for development input hashes. No installation or release signing is claimed.
+
+- [004.03 public maps/media](docs/transactions/004.03-PUBLIC_MEDIA.md) uses current approved normalized Website PNG and metadata; real Java TLS plus actual SDK build.
+- [007 public in-app notices](docs/transactions/007-PUBLIC_NOTICES.md) has local optional news preference and read tracking, no push or protected mode. Remaining attendee/staff functions and notification transport require owner audience/policy decision.

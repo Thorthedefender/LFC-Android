@@ -1,8 +1,8 @@
 {
-  "artifact_sha256": "f8982ebb4148c65704cbab0b12132ea522b070f945e425878bdc9496025123bf",
+  "artifact_sha256": "101b0db02cfce1834be2eef028ddadec7bbeeff5a9b105c76be7fb2db37f2a37",
   "contract_sha256": "0ee3b9813fa2dd6b87729894e3a945314385d94fa5efd11d1d1468aa4727e66a",
   "provider": "LFC-Website",
-  "source_commit": "7a6efb2b3692c31864ff8def292ea0584a36ee86",
+  "source_commit": "b904d40186358ad4613b8430486a92c698bddb20",
   "status": "development-only",
-  "version": "0.1.0-dev.13"
+  "version": "0.1.0-dev.14"
 }

@@ -32,6 +32,9 @@ def run(candidate,staff_package,web_package):
         from website.editorial import migrate
         from website.editorial.authority import EditorialAuthority,StaffGrantClient,Scope
         from website.editorial.service import Editorial
+        from website.media.service import Media
+        from PIL import Image
+        from io import BytesIO
         from website.integration.staff import PublicStaffClient
         from website.runtime import WebsiteRuntime
         from website.http_server import LocalServer
@@ -70,6 +73,14 @@ def run(candidate,staff_package,web_package):
                     assert ed.draft(*editor,ws,page,"venue-travel",0,"Synthetic venue travel","Test directions")=="drafted"
                     assert ed.publish(*publisher,ws,page,1,published=True)=="published"
                     assert ed.draft(*editor,ws,new_id(),"news-unpublished",0,"Private draft","NOT PUBLIC")=="drafted"
+                    for slug,title in (("emergency-test","Synthetic emergency"),("news-test","Synthetic news")):
+                        q=new_id();assert ed.draft(*editor,ws,q,slug,0,title,"Public fixture notice")=="drafted"
+                        assert ed.publish(*publisher,ws,q,1,published=True)=="published"
+                    media=Media(webstore,auth);asset=new_id()
+                    assert media.create(*editor,ws,asset,"Synthetic map","Demo floor plan","Synthetic fixture","owned-by-lfc","Fixture")=="created"
+                    image=BytesIO();Image.new("RGB",(16,16),(100,200,10)).save(image,format="PNG")
+                    assert media.upload(*editor,ws,asset,image.getvalue(),"image/png")=="uploaded"
+                    assert media.publication(*publisher,ws,asset,1,True)=="published"
                     runtime=WebsiteRuntime(Config(profile="test"));runtime.start()
                     try:
                         staff_public=PublicStaffClient(url(public),client_tls,profile="test",scopes=(ws,))
