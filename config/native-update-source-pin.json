@@ -1,11 +1,11 @@
 {
   "files": {
-    "scripts/update_fixture.py": "4c99060bfda0bf62ea7b3a7d5327a1699be1c228f6d8f3c26acdeee0ad97a60f",
+    "scripts/update_fixture.py": "7f7e313974a8d8a0b1fa3b518c7e0259db4f15c9a2ad19695290e127a813facf",
     "src/main/java/lfc/update/NativeOffer.java": "a2555c1d3267015dca4038950bcb5cd4157428fef2772099f71a38f2ef036e8a",
-    "src/main/java/lfc/update/NativeOfferSource.java": "b14c33aa0dcb382e155cc94dffbe7a8ee7c5228fc996f86da56daa3c8232bfc1",
-    "src/main/java/lfc/update/NativeStage.java": "f1e76fc50e7a2ea910b1fb46f122a7699ec5976ec4881c3ff9e71bf9324f1db0"
+    "src/main/java/lfc/update/NativeOfferSource.java": "d9f2c204644cc6d0c770452910cc52ed4d3041849d7ddaf12992d18eec007dd2",
+    "src/main/java/lfc/update/NativeStage.java": "0057795b8e08fcd2f98acdefa59ea2f33f1e555a52bd344d16b46b51e854e641"
   },
   "provider": "LFC-Foundation",
-  "provider_commit": "62ba787dab4d1431462d88345bdf7f66af7040f7",
-  "provider_version": "0.1.0-dev.31"
+  "provider_commit": "f9d878e1137648900a784df2f98f7ae79c613ad0",
+  "provider_version": "0.1.0-dev.38"
 }

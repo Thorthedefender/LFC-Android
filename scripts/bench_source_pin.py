@@ -5,7 +5,7 @@ import json
 def verify_bench_source(root):
     pin=json.loads((Path(root)/"config/native-bench-source-pin.json").read_text())
     required={"provider","provider_version","provider_commit","path","sha256"}
-    if set(pin)!=required or pin["provider"]!="LFC-Foundation" or pin["provider_version"]!="0.1.0-dev.31" or pin["provider_commit"]!="62ba787dab4d1431462d88345bdf7f66af7040f7" or pin["path"]!="src/main/java/lfc/bench/BenchProfile.java":
+    if set(pin)!=required or pin["provider"]!="LFC-Foundation" or pin["provider_version"]!="0.1.0-dev.37" or pin["provider_commit"]!="37452178a9ed45f3968b62f8f038d54a66ade72b" or pin["path"]!="src/main/java/lfc/bench/BenchProfile.java":
         raise ValueError("Invalid native bench source pin")
     source=Path(root)/pin["path"]
     if source.is_symlink() or sha256(source.read_bytes()).hexdigest()!=pin["sha256"]:raise ValueError("Native bench source differs")

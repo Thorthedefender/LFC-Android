@@ -88,11 +88,15 @@ public final class MainActivity extends Activity {
         content.addView(attendeeButton);content.addView(staffButton);content.addView(cameraButton);
         refreshConnection();
         updateButton=button("Check signed app update offer");
-        updateResult=label(16);updateResult.setText(FixtureUpdateConfig.enabled()?"Test update channel configured; no install.":"No approved test update channel configured.");
+        updateResult=label(16);updateResult.setText(RuntimeBench.updateDescription());
         updateResult.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
         updateButton.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){checkUpdate(false);}});
         stageButton=button("Stage signed test APK (no install)");
-        stageButton.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){checkUpdate(true);}});
+        stageButton.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){
+            new android.app.AlertDialog.Builder(MainActivity.this).setTitle("Stage signed TEST APK?")
+                .setMessage("Check the signed test offer and stage exact bytes only. Do not install or remove the existing app.").setNegativeButton("Cancel",null)
+                .setPositiveButton("Stage",new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){checkUpdate(true);}}).show();
+        }});
         content.addView(updateButton);content.addView(stageButton);content.addView(updateResult);
         scroll.addView(content);setContentView(scroll);
         configure();render();
@@ -108,13 +112,14 @@ public final class MainActivity extends Activity {
     }
     private void checkUpdate(final boolean staging){
         if(suspended||updateButton==null)return;
-        if(!FixtureUpdateConfig.enabled()){updateResult.setText("No approved test update channel configured.");return;}
+        if(!RuntimeBench.updateEnabled()){updateResult.setText(RuntimeBench.updateDescription());return;}
+        final lfc.android.api.BenchSession captured=RuntimeBench.current();
         if(updatePending!=null)updatePending.cancel(true);
         final int request=++updateGeneration;updateButton.setEnabled(false);stageButton.setEnabled(false);updateResult.setText(staging?"Staging verified test APK only…":"Checking signed test offer…");
         updatePending=worker.submit(new Runnable(){public void run(){
             String result;
-            try{result=staging?FixtureUpdateConfig.stage(privateStageRoot()):FixtureUpdateConfig.check();}catch(Exception unavailable){result="No verified current test update offer. Installation remains disabled.";}
-            final String reply=result;runOnUiThread(new Runnable(){public void run(){if(!suspended&&!isDestroyed()&&request==updateGeneration){updateResult.setText(reply);updateButton.setEnabled(true);stageButton.setEnabled(true);}}});
+            try{result=RuntimeBench.update(captured,staging,staging?privateStageRoot():null);}catch(Exception unavailable){result="No verified current test update offer. Installation remains disabled.";}
+            final String reply=result;runOnUiThread(new Runnable(){public void run(){if(!suspended&&!isDestroyed()&&request==updateGeneration){boolean same=captured==null?!RuntimeBench.hasSelection():RuntimeBench.valid(captured);updateResult.setText(same?reply:RuntimeBench.updateDescription());updateButton.setEnabled(true);stageButton.setEnabled(true);}}});
         }});
     }
 
@@ -138,11 +143,13 @@ public final class MainActivity extends Activity {
         connectionStatus.setText(active!=null?"Verified test profile: "+active.profile().host()+" • expires "+new java.util.Date(active.profile().expiresEpoch()*1000L):
             RuntimeBench.staffEnabled()||RuntimeBench.attendeeEnabled()?"Explicit local fixture configured.":"Disconnected • Public preview available. Import a test profile for attendee/staff operations.");
         clearProfile.setEnabled(RuntimeBench.hasSelection());
+        if(updateResult!=null){++updateGeneration;if(updatePending!=null)updatePending.cancel(true);updateResult.setText(RuntimeBench.updateDescription());
+            updateButton.setEnabled(true);stageButton.setEnabled(true);}
         try{feed=RuntimeBench.feed();}catch(Exception unavailable){feed=null;}
     }
     @Override protected void onActivityResult(int code,int result,android.content.Intent data){
         super.onActivityResult(code,result,data);
-        if(code==BenchProfilePicker.REQUEST&&result==RESULT_OK)BenchProfilePicker.result(this,data,new Runnable(){public void run(){refreshConnection();render();}});
+        if(code==BenchProfilePicker.REQUEST&&result==RESULT_OK)BenchProfilePicker.result(this,data,new Runnable(){public void run(){refreshConnection();render();if(RuntimeBench.updateEnabled())checkUpdate(false);}});
     }
     private int dp(int value){return (int)(value*getResources().getDisplayMetrics().density+0.5f);}
     private TextView label(int size){TextView view=new TextView(this);view.setTextSize(size);return view;}
@@ -222,7 +229,7 @@ public final class MainActivity extends Activity {
     @Override protected void onResume(){
         super.onResume();
         if(application!=null&&suspended){application.resume();suspended=false;}
-        if(status!=null){configure();refreshConnection();render();if(updateButton!=null){updateButton.setEnabled(true);stageButton.setEnabled(true);if(FixtureUpdateConfig.enabled())checkUpdate(false);}}
+        if(status!=null){configure();refreshConnection();render();if(updateButton!=null){updateButton.setEnabled(true);stageButton.setEnabled(true);if(RuntimeBench.updateEnabled())checkUpdate(false);}}
     }
 
     @Override protected void onDestroy(){
