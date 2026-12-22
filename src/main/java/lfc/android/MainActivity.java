@@ -33,8 +33,8 @@ public final class MainActivity extends Activity {
         if(android.os.Build.VERSION.SDK_INT>=19)status.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
         navigation=new LinearLayout(this);
         home=button("Home");schedule=button("Schedule");
-        home.setOnClickListener(v->{if(application.shell().navigate(MobileShell.Destination.HOME))render();});
-        schedule.setOnClickListener(v->{if(application.shell().navigate(MobileShell.Destination.SCHEDULE))render();});
+        home.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){if(application.shell().navigate(MobileShell.Destination.HOME))render();}});
+        schedule.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){if(application.shell().navigate(MobileShell.Destination.SCHEDULE))render();}});
         navigation.addView(home);navigation.addView(schedule);
         content.addView(heading);content.addView(navigation);content.addView(description);content.addView(status);
         scroll.addView(content);setContentView(scroll);
@@ -65,7 +65,7 @@ public final class MainActivity extends Activity {
         final int request=++generation;
         if(feed!=null&&destination!=null){
             status.setText("Loading test public feed…");
-            worker.execute(()->{
+            worker.execute(new Runnable(){public void run(){
                 String body,state;
                 try{
                     if(destination==MobileShell.Destination.SCHEDULE){
@@ -76,8 +76,8 @@ public final class MainActivity extends Activity {
                     }
                 }catch(Exception unavailable){body="Public content unavailable.";state="No verified current feed";}
                 final String rendered=body,verifiedStatus=state;
-                runOnUiThread(()->{if(!suspended&&!isDestroyed()&&request==generation){description.setText(rendered);status.setText(verifiedStatus);}});
-            });
+                runOnUiThread(new Runnable(){public void run(){if(!suspended&&!isDestroyed()&&request==generation){description.setText(rendered);status.setText(verifiedStatus);}}});
+            }});
         }
         home.setSelected(destination==MobileShell.Destination.HOME);
         schedule.setSelected(destination==MobileShell.Destination.SCHEDULE);
