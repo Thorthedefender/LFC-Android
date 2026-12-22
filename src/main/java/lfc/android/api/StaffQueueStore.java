@@ -21,8 +21,12 @@ public final class StaffQueueStore {
     private final SecretKey key;
     private final byte[] aad;
     public StaffQueueStore(Path file,SecretKey key,String actor,String org,String event,String device)throws IOException{
+        this(file,key,actor,org,event,device,"staff-pending/v1");
+    }
+    StaffQueueStore(Path file,SecretKey key,String actor,String org,String event,String device,String purpose)throws IOException{
+        if(!"staff-pending/v1".equals(purpose)&&!"staff-badge-replacement/v1".equals(purpose))throw new IOException("Invalid encrypted store domain");
         this.file=file.toAbsolutePath();this.key=java.util.Objects.requireNonNull(key);
-        aad=("LFC-Android/staff-pending/v1|"+RegistrationTransport.id(actor)+"|"+RegistrationTransport.id(org)+"|"+RegistrationTransport.id(event)+"|"+RegistrationTransport.id(device)).getBytes(StandardCharsets.US_ASCII);
+        aad=("LFC-Android/"+purpose+"|"+RegistrationTransport.id(actor)+"|"+RegistrationTransport.id(org)+"|"+RegistrationTransport.id(event)+"|"+RegistrationTransport.id(device)).getBytes(StandardCharsets.US_ASCII);
         if(Files.isSymbolicLink(this.file)||Files.isSymbolicLink(this.file.getParent())||!Files.isDirectory(this.file.getParent(),LinkOption.NOFOLLOW_LINKS))throw new IOException("Queue path unavailable");
     }
     public boolean exists(){return Files.exists(file,LinkOption.NOFOLLOW_LINKS);}

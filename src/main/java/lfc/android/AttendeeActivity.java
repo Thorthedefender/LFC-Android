@@ -122,7 +122,7 @@ public final class AttendeeActivity extends Activity {
         }});
     }
     private void renderAccount(AttendeeFlow.Account a){
-        connected=true;registered=a.registered;account.setText(a.registered?"Signed in as: "+a.name:"Verified test account; create an attendee profile.");if(registered)name.setText("");
+        connected=true;registered=a.registered;account.setText(a.registered?"Signed in as: "+a.name+"\nRegistration reference: "+a.attendeeId+"\nShow this reference to authorized registration desk staff.":"Verified test account; create an attendee profile.");if(registered)name.setText("");
     }
     private void connect(){
         final String secret=proof.getText().toString();proof.setText("");

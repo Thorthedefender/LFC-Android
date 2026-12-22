@@ -35,7 +35,7 @@ public final class AttendeeApiTest {
             AtomicBoolean open=new AtomicBoolean(true);
             AttendeeFlow flow=new AttendeeFlow(client,new BooleanSupplier(){public boolean getAsBoolean(){return open.get();}});
             check(!flow.connect(proof).registered);
-            check(flow.register("Synthetic Android attendee").registered);
+            AttendeeFlow.Account registered=flow.register("Synthetic Android attendee");check(registered.registered&&registered.attendeeId.matches("[a-f0-9-]{36}"));check(registered.attendeeId.equals(flow.account().attendeeId));
             check(flow.account().name.equals("Synthetic Android attendee"));
             List<AttendeeFlow.Tier> tiers=flow.catalog();check(tiers.size()==1);
             String tier=tiers.get(0).id;
