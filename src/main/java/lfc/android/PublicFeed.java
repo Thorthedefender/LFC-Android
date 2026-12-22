@@ -28,7 +28,9 @@ public final class PublicFeed {
         this.org=org;this.event=event;
     }
     private static boolean validId(String id){return id!=null&&id.matches("[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}");}
-    public EditorialContent content()throws Exception{return new EditorialContent(PublicContent.fetch(website,org,event));}
+    public PublicContent published()throws Exception{return PublicContent.fetch(website,org,event);}
+    public EditorialContent content()throws Exception{return new EditorialContent(published());}
+    public byte[] media(PublicContent.Media asset)throws Exception{if(!asset.path.equals("/events/"+org+"/"+event+"/media/"+asset.id+".png"))throw new IllegalArgumentException("Wrong scope");return website.getImage(asset);}
     public ScheduleContent schedule(Path cache,long epoch)throws Exception{return new ScheduleContent(new PublicScheduleCache(cache).refresh(staff,event,epoch));}
     public String vendors()throws Exception{
         StringBuilder b=new StringBuilder();

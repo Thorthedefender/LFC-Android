@@ -6,12 +6,25 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.ImageView;
+import android.widget.Switch;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.ArrayList;
+import java.util.List;
 
-/** Native OS controls; public-only and no credential or network path. */
+/** Native OS controls; only explicit synthetic public feed, no protected credentials. */
 public final class MainActivity extends Activity {
     private PublicApplication application;
     private TextView heading,status,description;
-    private Button home,schedule;
+    private Button home,schedule,media,notices,markRead;
+    private Switch optionalNews;
+    private LinearLayout gallery;
+    private String section="home";
+    private NoticeInbox inbox;
+    private java.util.concurrent.Future<?> pending;
     private LinearLayout navigation;
     private boolean suspended;
     private PublicFeed feed;
@@ -22,7 +35,11 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         application=new PublicApplication(new AppConfig("local"));
         try{feed=FixtureFeedConfig.open();}catch(Exception ignored){feed=null;}
-        if(state!=null && "SCHEDULE".equals(state.getString("destination")))application.shell().navigate(MobileShell.Destination.SCHEDULE);
+        if(state!=null){
+            if("SCHEDULE".equals(state.getString("destination")))application.shell().navigate(MobileShell.Destination.SCHEDULE);
+            String prior=state.getString("section");
+            if("media".equals(prior)||"notices".equals(prior)||"schedule".equals(prior))section=prior;
+        }
         ScrollView scroll=new ScrollView(this);
         LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);
         int padding=dp(20);
@@ -32,11 +49,22 @@ public final class MainActivity extends Activity {
         description=label(16);status=label(16);
         if(android.os.Build.VERSION.SDK_INT>=19)status.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
         navigation=new LinearLayout(this);
-        home=button("Home");schedule=button("Schedule");
-        home.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){if(application.shell().navigate(MobileShell.Destination.HOME))render();}});
-        schedule.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){if(application.shell().navigate(MobileShell.Destination.SCHEDULE))render();}});
-        navigation.addView(home);navigation.addView(schedule);
-        content.addView(heading);content.addView(navigation);content.addView(description);content.addView(status);
+        home=button("Home");schedule=button("Schedule");media=button("Maps & media");notices=button("Notices");markRead=button("Mark displayed notices read");
+        optionalNews=new Switch(this);optionalNews.setText("Show optional news in app");optionalNews.setChecked(getPreferences(MODE_PRIVATE).getBoolean("news",false));
+        gallery=new LinearLayout(this);gallery.setOrientation(LinearLayout.VERTICAL);
+        home.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){if(application.shell().navigate(MobileShell.Destination.HOME)){section="home";render();}}});
+        schedule.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){if(application.shell().navigate(MobileShell.Destination.SCHEDULE)){section="schedule";render();}}});
+        media.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){if(application.shell().navigate(MobileShell.Destination.HOME)){section="media";render();}}});
+        notices.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){if(application.shell().navigate(MobileShell.Destination.HOME)){section="notices";render();}}});
+        optionalNews.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener(){public void onCheckedChanged(android.widget.CompoundButton b,boolean value){getPreferences(MODE_PRIVATE).edit().putBoolean("news",value).apply();render();}});
+        markRead.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){
+            if(inbox==null)return;
+            Set<String> seen=new HashSet<>();for(NoticeInbox.Notice n:inbox.notices)seen.add(n.id);
+            for(String previous:getPreferences(MODE_PRIVATE).getStringSet("seen-"+inbox.eventId,java.util.Collections.<String>emptySet())){if(seen.size()>=200)break;seen.add(previous);}
+            getPreferences(MODE_PRIVATE).edit().putStringSet("seen-"+inbox.eventId,seen).apply();render();
+        }});
+        navigation.addView(home);navigation.addView(schedule);navigation.addView(media);navigation.addView(notices);
+        content.addView(heading);content.addView(navigation);content.addView(description);content.addView(optionalNews);content.addView(markRead);content.addView(gallery);content.addView(status);
         scroll.addView(content);setContentView(scroll);
         configure();render();
     }
@@ -51,41 +79,62 @@ public final class MainActivity extends Activity {
         application.shell().configure(Math.max(200,Math.min(10000,width)),Math.max(.5f,Math.min(5f,fontScale)));
         boolean compact=application.shell().compact();
         navigation.setOrientation(compact?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
-        for(Button b:new Button[]{home,schedule}){
+        for(Button b:new Button[]{home,schedule,media,notices}){
             b.setLayoutParams(compact?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1));
         }
     }
 
     private void render(){
         MobileShell.Destination destination=application.shell().destination();
-        heading.setText(destination==MobileShell.Destination.SCHEDULE?"Event schedule":"Louisiana Furry Convention");
+        if(pending!=null)pending.cancel(true);
+        final String view=section;
+        optionalNews.setVisibility("notices".equals(view)?android.view.View.VISIBLE:android.view.View.GONE);
+        markRead.setVisibility("notices".equals(view)?android.view.View.VISIBLE:android.view.View.GONE);markRead.setEnabled(false);
+        gallery.removeAllViews();inbox=null;
+        heading.setText("notices".equals(view)?"Public notices":"media".equals(view)?"Maps & media":destination==MobileShell.Destination.SCHEDULE?"Event schedule":"Louisiana Furry Convention");
         description.setText(destination==MobileShell.Destination.SCHEDULE?
             "No published schedule is connected yet.":"Public development preview. No accounts, registration or staff operations are enabled.");
         status.setText(application.status());
-        final int request=++generation;
+        final int request=++generation;final boolean news=optionalNews.isChecked();
         if(feed!=null&&destination!=null){
             status.setText("Loading test public feed…");
-            worker.execute(new Runnable(){public void run(){
-                String body,state;
+            pending=worker.submit(new Runnable(){public void run(){
+                String body,state;NoticeInbox noticeList=null;List<Bitmap> images=new ArrayList<>();List<String> descriptions=new ArrayList<>();
                 try{
                     if(destination==MobileShell.Destination.SCHEDULE){
                         ScheduleContent result=feed.schedule(getCacheDir().toPath().resolve("public"),System.currentTimeMillis()/1000);
                         body=result.body;state=result.status;
+                    }else if("notices".equals(view)){
+                        lfc.android.api.PublicContent data=feed.published();
+                        Set<String> saved=getPreferences(MODE_PRIVATE).getStringSet("seen-"+data.eventId,java.util.Collections.<String>emptySet());
+                        noticeList=new NoticeInbox(data,news,new HashSet<>(saved));body=noticeList.text();state="Current public notices at "+data.asOf+"; no push delivery";
+                    }else if("media".equals(view)){
+                        lfc.android.api.PublicContent data=feed.published();GalleryContent result=new GalleryContent(feed,data);
+                        for(GalleryContent.Entry entry:result.entries){
+                            BitmapFactory.Options opts=new BitmapFactory.Options();opts.inJustDecodeBounds=true;
+                            BitmapFactory.decodeByteArray(entry.png,0,entry.png.length,opts);
+                            if(opts.outWidth<1||opts.outWidth>2048||opts.outHeight<1||opts.outHeight>2048)continue;
+                            opts.inSampleSize=(opts.outWidth>1024||opts.outHeight>1024)?2:1;opts.inJustDecodeBounds=false;
+                            Bitmap bitmap=BitmapFactory.decodeByteArray(entry.png,0,entry.png.length,opts);
+                            if(bitmap!=null){images.add(bitmap);descriptions.add(entry.meta.title+" — "+entry.meta.altText+" ("+entry.meta.attribution+")");}
+                        }
+                        body=images.isEmpty()?"No current approved media.":"Current approved media preview (up to three images).";state="Website publication checked at "+data.asOf;
                     }else{
                         EditorialContent result=feed.content();body=result.body+"\n\nPublished vendors\n"+feed.vendors();state=result.status;
                     }
                 }catch(Exception unavailable){body="Public content unavailable.";state="No verified current feed";}
-                final String rendered=body,verifiedStatus=state;
-                runOnUiThread(new Runnable(){public void run(){if(!suspended&&!isDestroyed()&&request==generation){description.setText(rendered);status.setText(verifiedStatus);}}});
+                final String rendered=body,verifiedStatus=state;final NoticeInbox current=noticeList;
+                runOnUiThread(new Runnable(){public void run(){if(!suspended&&!isDestroyed()&&request==generation){description.setText(rendered);status.setText(verifiedStatus);inbox=current;markRead.setEnabled(inbox!=null&&!inbox.notices.isEmpty());
+                    for(int i=0;i<images.size();i++){ImageView image=new ImageView(MainActivity.this);image.setAdjustViewBounds(true);image.setMaxHeight(dp(420));image.setImageBitmap(images.get(i));image.setContentDescription(descriptions.get(i));gallery.addView(image);TextView caption=label(14);caption.setText(descriptions.get(i));gallery.addView(caption);}}}});
             }});
         }
-        home.setSelected(destination==MobileShell.Destination.HOME);
+        home.setSelected("home".equals(view));media.setSelected("media".equals(view));notices.setSelected("notices".equals(view));
         schedule.setSelected(destination==MobileShell.Destination.SCHEDULE);
     }
 
     @Override protected void onSaveInstanceState(Bundle state){
         MobileShell.Destination dest=application.shell().savedDestination();
-        if(dest!=null)state.putString("destination",dest.name());
+        if(dest!=null)state.putString("destination",dest.name());state.putString("section",section);
         super.onSaveInstanceState(state);
     }
 
@@ -101,7 +150,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy(){
-        ++generation;worker.shutdownNow();
+        ++generation;if(pending!=null)pending.cancel(true);worker.shutdownNow();
         if(application!=null)application.close();
         super.onDestroy();
     }

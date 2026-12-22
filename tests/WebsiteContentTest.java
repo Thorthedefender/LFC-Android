@@ -20,7 +20,13 @@ public final class WebsiteContentTest {
         PublicContent content=PublicContent.fetch(client,a[1],a[2]);
         PublicFeed feed=new PublicFeed(a[0],a[0],a[1],a[2],java.util.Base64.getEncoder().encodeToString(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(a[3]))));
         if(!feed.content().body.contains("Synthetic venue travel"))throw new AssertionError();
-        if(content.pages.size()!=1||!content.pages.get(0).slug.equals("venue-travel")||
+        GalleryContent gallery=new GalleryContent(feed,feed.published());
+        if(gallery.entries.size()!=1||gallery.entries.get(0).png[0]!=(byte)137)throw new AssertionError();
+        NoticeInbox mandatory=new NoticeInbox(feed.published(),false,java.util.Collections.<String>emptySet());
+        if(mandatory.notices.size()!=1||!mandatory.notices.get(0).unread||!mandatory.notices.get(0).kind.equals("Emergency"))throw new AssertionError();
+        NoticeInbox optional=new NoticeInbox(feed.published(),true,java.util.Collections.singleton(mandatory.notices.get(0).id));
+        if(optional.notices.size()!=2||optional.notices.get(0).unread||!optional.notices.get(1).unread)throw new AssertionError();
+        if(content.pages.size()!=3||content.media.size()!=1||
            !new EditorialContent(content).body.contains("Synthetic venue travel"))throw new AssertionError();
         try{PublicContent.fetch(client,a[1],a[4]);throw new AssertionError();}catch(java.io.IOException expected){}
         try{PublicContent.fetch(new PublicTransport(a[0],SSLContext.getDefault()),a[1],a[2]);throw new AssertionError();}catch(java.io.IOException expected){}
