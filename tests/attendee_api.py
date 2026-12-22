@@ -10,7 +10,7 @@ from build import build,java_compiler
 from consume_pin import parse_pin,verify_pin
 
 
-def run(candidate,staff,reg):
+def run(candidate,staff,reg,interactive=False):
     for package,pinfile,contract,local in (
         (staff,"staff-public-pin.json","staff_system/program/public-program-v1.json","staff-public-program-v1.json"),
         (reg,"reg-android-pin.json","reg_system/webapi/android-registration-v1.json","reg-android-registration-v1.json")):
@@ -42,7 +42,9 @@ def run(candidate,staff,reg):
         from reg_system.badges.credential import BadgeCredential
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
         now=1800000000
-        clock=lambda:now
+        from time import monotonic
+        started=monotonic()
+        clock=lambda:now+int(monotonic()-started) if interactive else now
         org,con,venue,event,subject,actor=[new_id() for _ in range(6)]
         scope=EventScope(org,event)
         staffroot=root/"staff";regroot=root/"reg"
@@ -97,6 +99,17 @@ def run(candidate,staff,reg):
                 fd=os.open(p,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
                 with os.fdopen(fd,"w") as output:output.write(secret)
                 paths.append(str(p))
+            if interactive:
+                config=root/"android-attendee-fixture.json"
+                config.write_text(json.dumps({"reg_origin":origin,"org_id":org,"event_id":event,"test_ca_file":str(cert)}))
+                print("SYNTHETIC TEST ONLY. Short-lived fixture; no production data.",flush=True)
+                print("Build configuration (public CA and scoped IDs):",config,flush=True)
+                print("Private synthetic attendee proof file:",paths[0],flush=True)
+                print("Use the explicit --test-attendee build option with this config. Physical device connection requires approved local bench transport; do not expose this service to LAN/public.",flush=True)
+                print("Press Enter to stop and remove the disposable fixture.",flush=True)
+                try:input()
+                except (EOFError,KeyboardInterrupt):pass
+                return 0
             binary,_=build(candidate,root/"portable","portable")
             classes=root/"classes";classes.mkdir()
             subprocess.run([*java_compiler(),"-source","8","-target","8","-Xlint:all,-options","-Werror","-cp",str(binary),"-d",str(classes),str(ROOT/"tests/AttendeeApiTest.java")],check=True,timeout=30)
@@ -105,4 +118,9 @@ def run(candidate,staff,reg):
 
 
 if __name__=="__main__":
-    raise SystemExit(run(*(Path(a).absolute() for a in sys.argv[1:])))
+    from argparse import ArgumentParser
+    parser=ArgumentParser(description=__doc__)
+    for key in ("candidate","staff","reg"):parser.add_argument(key,type=Path)
+    parser.add_argument("--serve",action="store_true",help="Run isolated interactive synthetic fixture; no device/network changes")
+    a=parser.parse_args()
+    raise SystemExit(run(a.candidate.absolute(),a.staff.absolute(),a.reg.absolute(),a.serve))

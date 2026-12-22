@@ -27,5 +27,21 @@ def run(candidate,sdk):
         c,h3=build(candidate,root/"fixture","apk",sdk,"35.0.0",config)
         assert h3!=h
         subprocess.run([str(tools/"zipalign"),"-c","4",str(c)],check=True,timeout=15)
-        print("Actual default unsigned APK reproducibility, DEX, manifest, alignment, and distinct fixture APK verified. No install/device claim.")
+        attendee=root/"attendee.json"
+        raw={"reg_origin":"https://127.0.0.1:18083","org_id":"12345678-1234-4321-1234-123456789abc","event_id":"12345678-1234-4321-1234-123456789abd","test_ca_file":str(cert)}
+        attendee.write_text(json.dumps(raw))
+        fixture,h4=build(candidate,root/"attendee","apk",sdk,"35.0.0",config,attendee)
+        assert h4!=h3 and h4!=h
+        subprocess.run([str(tools/"zipalign"),"-c","4",str(fixture)],check=True,timeout=15)
+        manifest=subprocess.check_output([str(tools/"aapt2"),"dump","xmltree","--file","AndroidManifest.xml",str(fixture)],text=True,timeout=15)
+        assert ".AttendeeActivity" in manifest and "android:exported" in manifest
+        with ZipFile(fixture) as archive:
+            dex=archive.read("classes.dex");assert b"AttendeeActivity" in dex and b"https://127.0.0.1:18083" in dex
+            assert b"PRIVATE KEY" not in dex
+        for i,invalid in enumerate(({**raw,"proof":"not-accepted"},{**raw,"reg_origin":"https://example.invalid:18083"},{**raw,"test_ca_file":str(key)})):
+            attendee.write_text(json.dumps(invalid))
+            try:build(candidate,root/("bad"+str(i)),"apk",sdk,"35.0.0",None,attendee)
+            except ValueError:pass
+            else:raise AssertionError("Unsafe attendee fixture accepted")
+        print("Actual default unsigned APK reproducibility, DEX, manifest, alignment, explicit protected fixture and unsafe fixture denial. No install/device claim.")
 if __name__=="__main__":run(Path(sys.argv[1]),Path(sys.argv[2]))

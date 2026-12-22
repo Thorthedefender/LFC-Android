@@ -32,11 +32,11 @@ def java_compiler():
     return [java,"-m","jdk.compiler/com.sun.tools.javac.Main"]
 
 
-def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None):
+def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,test_attendee=None):
     pin=parse_pin((ROOT/"config/foundation-pin.json").read_bytes(),"LFC-Android")
     artifacts=verify_pin(candidate.absolute(),pin)
     out=out.absolute();out.mkdir(parents=True,exist_ok=True)
-    target=out/("lfc-android-0.1.0-dev.8-unsigned.apk" if mode=="apk" else "lfc-android-portable-0.1.0-dev.8.jar")
+    target=out/("lfc-android-0.1.0-dev.9-unsigned.apk" if mode=="apk" else "lfc-android-portable-0.1.0-dev.9.jar")
     if target.exists():raise ValueError("Use empty output directory")
     with tempfile.TemporaryDirectory(prefix="lfc-android-build-") as temp:
         work=Path(temp);upstream=work/"lfc/presentation/PublicView.java";upstream.parent.mkdir(parents=True)
@@ -75,6 +75,22 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None):
             expression="null" if args is None else "new PublicFeed("+",".join(json.dumps(a) for a in args)+")"
             config.write_text("package lfc.android; final class FixtureFeedConfig { static PublicFeed open() throws Exception { return "+expression+"; } }")
             sources.append(str(config))
+            sources.append(str(ROOT/"src/main/java/lfc/android/AttendeeActivity.java"))
+            attendee_config=work/"FixtureAttendeeConfig.java"
+            attendee_args=None
+            if test_attendee is not None:
+                raw=json.loads(test_attendee.read_text())
+                if set(raw)!={"reg_origin","org_id","event_id","test_ca_file"}:raise ValueError("Invalid attendee fixture fields")
+                if not isinstance(raw["reg_origin"],str) or not re.fullmatch(r"https://127\.0\.0\.1:[0-9]{1,5}",raw["reg_origin"]) or not 1<=int(raw["reg_origin"].rsplit(":",1)[1])<=65535:raise ValueError("Loopback TLS only")
+                for k in ("org_id","event_id"):
+                    if not isinstance(raw[k],str) or not re.fullmatch(r"[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}",raw[k]):raise ValueError("Invalid event")
+                cert=Path(raw["test_ca_file"]).read_bytes()
+                # Strict public single certificate PEM; never embed a secret, extra material or private key.
+                if not 1<=len(cert)<=16000 or not re.fullmatch(rb"-----BEGIN CERTIFICATE-----\r?\n[A-Za-z0-9+/=\r\n]+-----END CERTIFICATE-----\r?\n?",cert):raise ValueError("Only public test CA certificate")
+                attendee_args=[raw["reg_origin"],raw["org_id"],raw["event_id"],base64.b64encode(cert).decode()]
+            attendee_expression="null" if attendee_args is None else "new lfc.android.api.AttendeeClient("+",".join(json.dumps(a) for a in attendee_args)+")"
+            attendee_config.write_text("package lfc.android; final class FixtureAttendeeConfig { static boolean enabled(){return "+str(attendee_args is not None).lower()+";} static lfc.android.api.AttendeeClient open() throws Exception {return "+attendee_expression+";} }")
+            sources.append(str(attendee_config))
             subprocess.run([*java_compiler(),"-source","8","-target","8","-bootclasspath",str(android_jar),"-d",str(classes),*sources],check=True,timeout=120)
             compiled=work/"classes.jar";jar_classes(classes,compiled)
             dex=work/"dex";dex.mkdir()
@@ -100,5 +116,5 @@ if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--candidate",required=True,type=Path);p.add_argument("--output-dir",required=True,type=Path)
     p.add_argument("--mode",choices=("portable","apk"),required=True)
-    p.add_argument("--android-sdk",type=Path);p.add_argument("--build-tools");p.add_argument("--test-feed",type=Path)
-    a=p.parse_args();build(a.candidate,a.output_dir,a.mode,a.android_sdk,a.build_tools,a.test_feed)
+    p.add_argument("--android-sdk",type=Path);p.add_argument("--build-tools");p.add_argument("--test-feed",type=Path);p.add_argument("--test-attendee",type=Path)
+    a=p.parse_args();build(a.candidate,a.output_dir,a.mode,a.android_sdk,a.build_tools,a.test_feed,a.test_attendee)
