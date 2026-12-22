@@ -30,7 +30,7 @@ public final class MainActivity extends Activity {
     private PublicFeed feed;
     private final java.util.concurrent.ExecutorService worker=java.util.concurrent.Executors.newSingleThreadExecutor();
     private int generation,updateGeneration;
-    private Button updateButton;
+    private Button updateButton,stageButton;
     private TextView updateResult;
     private java.util.concurrent.Future<?> updatePending;
     private static final int STAFF_CAMERA=4811;
@@ -91,20 +91,31 @@ public final class MainActivity extends Activity {
         updateButton=button("Check signed app update offer");
         updateResult=label(16);updateResult.setText(FixtureUpdateConfig.enabled()?"Test update channel configured; no install.":"No approved test update channel configured.");
         updateResult.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        updateButton.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){checkUpdate();}});content.addView(updateButton);content.addView(updateResult);
+        updateButton.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){checkUpdate(false);}});
+        stageButton=button("Stage signed test APK (no install)");
+        stageButton.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){checkUpdate(true);}});
+        content.addView(updateButton);content.addView(stageButton);content.addView(updateResult);
         scroll.addView(content);setContentView(scroll);
         configure();render();
     }
 
-    private void checkUpdate(){
+    private java.nio.file.Path privateStageRoot()throws java.io.IOException{
+        java.nio.file.Path root=getFilesDir().toPath().resolve("native-update-test");
+        if(!java.nio.file.Files.exists(root,java.nio.file.LinkOption.NOFOLLOW_LINKS)){
+            java.nio.file.Files.createDirectory(root,java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                java.nio.file.attribute.PosixFilePermissions.fromString("rwx------")));
+        }
+        return root.toAbsolutePath();
+    }
+    private void checkUpdate(final boolean staging){
         if(suspended||updateButton==null)return;
         if(!FixtureUpdateConfig.enabled()){updateResult.setText("No approved test update channel configured.");return;}
         if(updatePending!=null)updatePending.cancel(true);
-        final int request=++updateGeneration;updateButton.setEnabled(false);updateResult.setText("Checking signed test offer…");
+        final int request=++updateGeneration;updateButton.setEnabled(false);stageButton.setEnabled(false);updateResult.setText(staging?"Staging verified test APK only…":"Checking signed test offer…");
         updatePending=worker.submit(new Runnable(){public void run(){
             String result;
-            try{result=FixtureUpdateConfig.check();}catch(Exception unavailable){result="No verified current test update offer. Installation remains disabled.";}
-            final String reply=result;runOnUiThread(new Runnable(){public void run(){if(!suspended&&!isDestroyed()&&request==updateGeneration){updateResult.setText(reply);updateButton.setEnabled(true);}}});
+            try{result=staging?FixtureUpdateConfig.stage(privateStageRoot()):FixtureUpdateConfig.check();}catch(Exception unavailable){result="No verified current test update offer. Installation remains disabled.";}
+            final String reply=result;runOnUiThread(new Runnable(){public void run(){if(!suspended&&!isDestroyed()&&request==updateGeneration){updateResult.setText(reply);updateButton.setEnabled(true);stageButton.setEnabled(true);}}});
         }});
     }
 
@@ -194,7 +205,7 @@ public final class MainActivity extends Activity {
     @Override protected void onResume(){
         super.onResume();
         if(application!=null&&suspended){application.resume();suspended=false;}
-        if(status!=null){configure();render();if(updateButton!=null){updateButton.setEnabled(true);if(FixtureUpdateConfig.enabled())checkUpdate();}}
+        if(status!=null){configure();render();if(updateButton!=null){updateButton.setEnabled(true);stageButton.setEnabled(true);if(FixtureUpdateConfig.enabled())checkUpdate(false);}}
     }
 
     @Override protected void onDestroy(){
