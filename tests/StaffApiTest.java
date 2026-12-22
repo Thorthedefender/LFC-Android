@@ -1,6 +1,7 @@
 package lfc.android;
 
 import lfc.android.api.StaffClient;
+import lfc.android.api.StaffOperations;
 import lfc.android.api.StaffDesk;
 import lfc.android.api.StaffDeskStore;
 import lfc.android.api.BadgeDisplay;
@@ -62,6 +63,19 @@ public final class StaffApiTest {
             try{client.enroll(device);throw new AssertionError("Mismatched actor accepted");}catch(IOException expected){}
             client.connect(staff,reg);check(client.connected());
             check(Boolean.TRUE.equals(client.session().get("staff_mfa")));
+            StaffOperations.Program program=client.program();check(program.rooms.size()==1&&program.panels.size()==1&&program.items.size()==1&&!program.limited);
+            check("Synthetic room".equals(program.rooms.get(0).name)&&"published".equals(program.items.get(0).state));
+            check(StaffOperations.names(program).get(program.items.get(0).application).equals("Synthetic panel"));
+            StaffOperations.Vendors vendors=client.vendors();check(vendors.applications.size()==1&&!vendors.limited);
+            check("Synthetic artist".equals(vendors.applications.get(0).name)&&"published".equals(vendors.applications.get(0).allocation)&&vendors.applications.get(0).feeMinor==0);
+            client.connect(read(args[15]),reg);
+            try{client.program();throw new AssertionError("Ungrant program accepted");}catch(IOException expected){}
+            try{client.vendors();throw new AssertionError("Ungrant vendor accepted");}catch(IOException expected){}
+            client.connect(staff,reg);
+            for(String malformed:new String[]{"{}","{\"applications\":[],\"truncated\":1}","{\"applications\":[{}],\"truncated\":false}"}){
+                try{StaffOperations.vendors(lfc.android.api.Json.parse(malformed.getBytes(java.nio.charset.StandardCharsets.UTF_8)));throw new AssertionError("Invalid vendor projection accepted");}catch(IOException expected){}
+            }
+
             java.util.List<?> shifts=(java.util.List<?>)client.shifts().get("items");check(shifts.size()==1);
             String shift=(String)((Map<?,?>)shifts.get(0)).get("id");
             Map<String,Object> application=client.applyShift(shift);check("pending".equals(application.get("state")));check(application.equals(client.applyShift(shift)));

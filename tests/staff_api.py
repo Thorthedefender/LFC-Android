@@ -33,6 +33,8 @@ def run(candidate,staff,reg,interactive=False):
         from staff_system.domain import EventScope as StaffScope,StaffRepository,migrate as staff_migrate
         from staff_system.identity import seed_test_operator,StaffAuthority
         from staff_system.operations.shifts import Shifts
+        from staff_system.program import Programs
+        from staff_system.vendors import Vendors
         from staff_system.identity.directory import ADMIN_ACTIONS
         from staff_system.integration import EventReferenceProvider,ServiceDirectory,ReferenceServer
         from staff_system.integration.desk_client import RegDeskClient
@@ -63,6 +65,7 @@ def run(candidate,staff,reg,interactive=False):
         legacy_issuer=SyntheticAuthority(Config(profile="test"),legacy_trust,clock=clock)
         staffproof=staff_issuer.issue(staff_subject," ".join(ADMIN_ACTIONS)).access
         otherstaff=staff_issuer.issue(other_subject," ".join(ADMIN_ACTIONS)).access
+        limitedstaff=staff_issuer.issue(staff_subject,"staff.shift.read").access
         legacy=legacy_issuer.issue(staff_subject," ".join(ADMIN_ACTIONS)).access
         actions=("reg.catalog.manage","reg.badge.checkin","reg.badge.reprint","reg.attendee.lookup")
         regproof=reg_issuer.issue(staff_subject," ".join(actions)).access
@@ -76,6 +79,19 @@ def run(candidate,staff,reg,interactive=False):
             department=new_id();r.create_department(staffscope,department,"Synthetic Operations")
             shift=new_id()
             assert Shifts(StaffAuthority(store,staff_trust,staff_issuer,clock=clock)).create(staffproof,staffscope,shift,department,"Synthetic shift","2027-01-01T09:00:00.000Z","2027-01-01T11:00:00.000Z",2)=="created"
+            auth=StaffAuthority(store,staff_trust,staff_issuer,clock=clock)
+            program=Programs(auth);room,app,item=new_id(),new_id(),new_id()
+            assert program.room(staffproof,staffscope,room,"Synthetic room",40)=="created"
+            assert program.apply(otherstaff,staffscope,app,"Synthetic panel","Fixture only",60)=="pending"
+            assert program.review(staffproof,staffscope,app,True)=="approved"
+            assert program.schedule(staffproof,staffscope,item,app,room,"2027-01-01T09:00:00.000Z","2027-01-01T10:00:00.000Z")=="scheduled"
+            assert program.publish(staffproof,staffscope,item,0)=="published"
+            vendors=Vendors(auth);pool,app=new_id(),new_id()
+            assert vendors.pool(staffproof,staffscope,pool,"Synthetic pool",2,0)=="created"
+            assert vendors.apply(otherstaff,staffscope,app,pool,"Synthetic artist","artist",1)=="pending"
+            assert vendors.review(staffproof,staffscope,app,True)=="approved"
+            assert vendors.publish(staffproof,staffscope,app)=="published"
+
         class Directory:
             def resolve(self,issuer,subject):
                 m={staff_subject:staff_actor,other_subject:other_actor}
@@ -146,7 +162,8 @@ def run(candidate,staff,reg,interactive=False):
             classes=root/"classes";classes.mkdir()
             subprocess.run([*java_compiler(),"-source","8","-target","8","-Xlint:all,-options","-Werror","-cp",str(binary),"-d",str(classes),str(ROOT/"tests/StaffApiTest.java")],check=True,timeout=30)
             queue=root/"device";queue.mkdir(mode=0o700)
-            subprocess.run(["java","-cp",str(binary)+os.pathsep+str(classes),"lfc.android.StaffApiTest",console,gateway,org,event,str(cert),*paths,str(queue),attendee_id,base64.b64encode(badge_key.public_key().public_bytes_raw()).decode()],check=True,timeout=90)
+            restricted=root/"restricted-staff";restricted.write_text(limitedstaff);restricted.chmod(0o600)
+            subprocess.run(["java","-cp",str(binary)+os.pathsep+str(classes),"lfc.android.StaffApiTest",console,gateway,org,event,str(cert),*paths,str(queue),attendee_id,base64.b64encode(badge_key.public_key().public_bytes_raw()).decode(),str(restricted)],check=True,timeout=90)
     return 0
 
 if __name__=="__main__":
