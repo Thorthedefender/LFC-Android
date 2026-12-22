@@ -34,8 +34,11 @@ public final class PublicSchedule {
     }
     public static PublicSchedule fetch(PublicTransport transport,String event) throws IOException {
         String expected=id(event);Object result=transport.get("/public/v1/events/"+expected+"/program");
-        if(!(result instanceof Map))throw bad();
-        return new PublicSchedule((Map<?,?>)result,expected);
+        return fromValue(result,expected);
+    }
+    public static PublicSchedule fromBytes(byte[] raw,String event){return fromValue(Json.parse(raw),id(event));}
+    private static PublicSchedule fromValue(Object result,String expected){
+        if(!(result instanceof Map))throw bad();return new PublicSchedule((Map<?,?>)result,expected);
     }
     static void keys(Map<?,?> map,String... keys){
         if(!map.keySet().equals(new HashSet<String>(Arrays.asList(keys))))throw bad();

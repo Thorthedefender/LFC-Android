@@ -33,14 +33,14 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None):
     pin=parse_pin((ROOT/"config/foundation-pin.json").read_bytes(),"LFC-Android")
     artifacts=verify_pin(candidate.absolute(),pin)
     out=out.absolute();out.mkdir(parents=True,exist_ok=True)
-    target=out/("lfc-android-0.1.0-dev.3-unsigned.apk" if mode=="apk" else "lfc-android-portable-0.1.0-dev.3.jar")
+    target=out/("lfc-android-0.1.0-dev.4-unsigned.apk" if mode=="apk" else "lfc-android-portable-0.1.0-dev.4.jar")
     if target.exists():raise ValueError("Use empty output directory")
     with tempfile.TemporaryDirectory(prefix="lfc-android-build-") as temp:
         work=Path(temp);upstream=work/"lfc/presentation/PublicView.java";upstream.parent.mkdir(parents=True)
         with ZipFile(BytesIO(artifacts[pin["artifacts"][1]["name"]])) as archive:
             upstream.write_bytes(archive.read("native/android/lfc/presentation/PublicView.java"))
         classes=work/"classes";classes.mkdir()
-        sources=[str(upstream),str(ROOT/"src/main/java/lfc/android/AppConfig.java"),str(ROOT/"src/main/java/lfc/android/PublicApplication.java"),str(ROOT/"src/main/java/lfc/android/MobileShell.java")]
+        sources=[str(upstream),str(ROOT/"src/main/java/lfc/android/AppConfig.java"),str(ROOT/"src/main/java/lfc/android/PublicApplication.java"),str(ROOT/"src/main/java/lfc/android/MobileShell.java"),str(ROOT/"src/main/java/lfc/android/ScheduleContent.java")]
         sources.extend(str(p) for p in sorted((ROOT/"src/main/java/lfc/android/api").glob("*.java")))
         if mode=="portable":
             sources.append(str(ROOT/"src/portable/java/lfc/android/PortableMain.java"))

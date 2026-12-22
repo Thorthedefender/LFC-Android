@@ -20,7 +20,9 @@ public final class PublicTransport {
         this.context=context;
     }
 
-    public Object get(String path) throws IOException {
+    public Object get(String path) throws IOException {return Json.parse(getBytes(path));}
+
+    public byte[] getBytes(String path) throws IOException {
         if(path==null||!path.matches("/public/v1/events/[a-f0-9-]{36}/(program|vendors)"))throw new IllegalArgumentException("Invalid public route");
         HttpsURLConnection conn=(HttpsURLConnection)origin.resolve(path).toURL().openConnection();
         conn.setSSLSocketFactory(context.getSocketFactory());
@@ -32,7 +34,7 @@ public final class PublicTransport {
             try(InputStream stream=conn.getInputStream();ByteArrayOutputStream result=new ByteArrayOutputStream()){
                 byte[] buffer=new byte[4096];int n;
                 while((n=stream.read(buffer))!=-1){if(result.size()+n>262144)throw new IOException("Response too large");result.write(buffer,0,n);}
-                return Json.parse(result.toByteArray());
+                return result.toByteArray();
             }
         }finally{conn.disconnect();}
     }
