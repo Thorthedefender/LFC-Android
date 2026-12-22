@@ -42,8 +42,8 @@ def run(candidate,staff,reg,interactive=False):
         from reg_system.badges.credential import BadgeCredential
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
         now=1800000000
-        from time import monotonic
-        started=monotonic()
+        from time import monotonic,time_ns
+        started=monotonic();wall_epoch_ms=time_ns()//1000000
         clock=lambda:now+int(monotonic()-started) if interactive else now
         org,con,venue,event,subject,actor=[new_id() for _ in range(6)]
         scope=EventScope(org,event)
@@ -99,9 +99,11 @@ def run(candidate,staff,reg,interactive=False):
                 fd=os.open(p,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
                 with os.fdopen(fd,"w") as output:output.write(secret)
                 paths.append(str(p))
+            pub=root/"badge-public.bin";pub.write_bytes(badge.public_key().public_bytes_raw())
             if interactive:
+                from base64 import b64encode
                 config=root/"android-attendee-fixture.json"
-                config.write_text(json.dumps({"reg_origin":origin,"org_id":org,"event_id":event,"test_ca_file":str(cert)}))
+                config.write_text(json.dumps({"reg_origin":origin,"org_id":org,"event_id":event,"test_ca_file":str(cert),"badge_public_key":b64encode(pub.read_bytes()).decode(),"fixture_epoch":now,"fixture_created_epoch_ms":wall_epoch_ms}))
                 print("SYNTHETIC TEST ONLY. Short-lived fixture; no production data.",flush=True)
                 print("Build configuration (public CA and scoped IDs):",config,flush=True)
                 print("Private synthetic attendee proof file:",paths[0],flush=True)
@@ -113,7 +115,16 @@ def run(candidate,staff,reg,interactive=False):
             binary,_=build(candidate,root/"portable","portable")
             classes=root/"classes";classes.mkdir()
             subprocess.run([*java_compiler(),"-source","8","-target","8","-Xlint:all,-options","-Werror","-cp",str(binary),"-d",str(classes),str(ROOT/"tests/AttendeeApiTest.java")],check=True,timeout=30)
-            subprocess.run(["java","-cp",str(binary)+os.pathsep+str(classes),"lfc.android.AttendeeApiTest",origin,org,event,str(cert),*paths],check=True,timeout=40)
+            pgm=root/"signed-badge.pgm";raw=root/"signed-badge-token"
+            # Temporary credential artifact only, mode 0600 inside private fixture directory.
+            for private in (pgm,raw):
+                fd=os.open(private,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600);os.close(fd)
+            subprocess.run(["java","-cp",str(binary)+os.pathsep+str(classes),"lfc.android.AttendeeApiTest",origin,org,event,str(cert),*paths,str(pub),str(pgm),str(raw)],check=True,timeout=40)
+            from decode_qr import verify
+            verify(pgm,raw)
+            # Independent Reg Ed25519 verification of the exact decoded credential.
+            assert credential.verify(raw.read_text())["event_id"]==event
+            print("Independent ZBar pixel decode equals authoritative signed credential; no credential printed.")
     return 0
 
 

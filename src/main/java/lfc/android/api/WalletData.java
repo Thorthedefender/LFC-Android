@@ -1,0 +1,54 @@
+package lfc.android.api;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+/** Bounded owner-returned receipt and credential slot display rows. */
+public final class WalletData {
+    private WalletData(){}
+    public static final class Order {
+        public final String id,state;public final long total;
+        Order(Map<?,?> row)throws IOException{id=RegistrationTransport.id(text(row,"order_id",36));state=text(row,"state",40);total=amount(row,"total_minor");}
+        @Override public String toString(){return id+" • "+state+" • "+AttendeeFlow.money(total);}
+    }
+    public static final class Slot {
+        public final String hold;public final int number;
+        Slot(String h,int n){hold=h;number=n;}
+        @Override public String toString(){return "Ticket "+number+" — "+hold.substring(0,8);}
+    }
+    public static List<Order> orders(List<Map<?,?>> rows)throws IOException{
+        List<Order> out=new ArrayList<>();if(rows.size()>100)throw new IOException("Too many orders");for(Map<?,?> row:rows)out.add(new Order(row));return out;
+    }
+    public static List<Slot> slots(List<Map<?,?>> rows)throws IOException{
+        if(rows.size()>20)throw new IOException("Invalid ticket rows");
+        List<Slot> out=new ArrayList<>();
+        for(Map<?,?> row:rows){String hold=RegistrationTransport.id(text(row,"hold_id",36));long quantity=amount(row,"quantity");
+            if(quantity<1||quantity>10)throw new IOException("Invalid ticket slots");
+            for(int n=1;n<=quantity;n++)out.add(new Slot(hold,n));}
+        return out;
+    }
+    private static String text(Map<?,?> values,String key,int max)throws IOException{
+        Object v=values.get(key);if(!(v instanceof String)||((String)v).isEmpty()||((String)v).length()>max)throw new IOException("Invalid wallet information");return (String)v;
+    }
+    private static long amount(Map<?,?> row,String field)throws IOException{
+        Object v=row.get(field);if(!(v instanceof Long)||((Long)v)<0)throw new IOException("Invalid receipt amount");return (Long)v;
+    }
+    public static String receipt(Map<?,?> row,String order)throws IOException{
+        if(!order.equals(row.get("order_id"))||!"USD".equals(row.get("currency"))||!(row.get("receipt_available") instanceof Boolean))throw new IOException("Wrong receipt scope");
+        String result="Order "+order+"\n"+text(row,"status_label",100)+" • "+text(row,"payment_status",40);
+        if(!Boolean.TRUE.equals(row.get("receipt_available")))return result+"\nReceipt not yet available.";
+        StringBuilder s=new StringBuilder(result+"\nAuthoritative TEST receipt\n");
+        Object items=row.get("items");if(!(items instanceof List)||((List<?>)items).size()>20)throw new IOException("Invalid receipt lines");
+        for(Object item:(List<?>)items){
+            if(!(item instanceof Map))throw new IOException("Invalid receipt item");
+            Map<?,?> r=(Map<?,?>)item;
+            s.append(text(r,"label",100)).append(" × ").append(amount(r,"quantity")).append(" • ").append(AttendeeFlow.money(amount(r,"total_minor"))).append('\n');
+        }
+        for(String field:new String[]{"subtotal_minor","discount_minor","tax_minor","fee_minor","total_minor","captured_minor","refunded_minor","net_paid_minor"}){
+            s.append(field.replace("_minor","").replace('_',' ')).append(": ").append(AttendeeFlow.money(amount(row,field))).append('\n');
+        }
+        return s.toString();
+    }
+}

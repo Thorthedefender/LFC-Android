@@ -21,6 +21,10 @@ import java.util.concurrent.Executors;
 import java.util.function.BooleanSupplier;
 import lfc.android.api.AttendeeClient;
 import lfc.android.api.AttendeeFlow;
+import lfc.android.api.BadgeDisplay;
+import lfc.android.api.BadgeCache;
+import lfc.android.api.WalletData;
+import java.util.function.LongSupplier;
 
 /** Separate, non-exported, memory-only attendee fixture screen. All network calls use one worker. */
 public final class AttendeeActivity extends Activity {
@@ -31,11 +35,18 @@ public final class AttendeeActivity extends Activity {
     private LinearLayout content;
     private EditText proof,name,quantity,discount;
     private Spinner tiers;
-    private TextView status,account,reviewText,history;
-    private Button connect,create,catalog,prepare,pay,refresh,exit;
+    private TextView status,account,reviewText;
+    private Button connect,create,catalog,prepare,pay,exit;
     private AttendeeFlow.Review review;
     private String pendingTier,pendingDiscount; private int pendingQuantity;
     private AlertDialog confirmation;
+    private AttendeeWalletView wallet;
+    private BadgeDisplay badgeVerifier;
+    private BadgeCache badgeCache;
+    private AndroidBadgeKey cacheKey;
+    private String cachedOrder,cachedHold;private int cachedSlot;
+    private boolean badgeAvailable;
+
 
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
@@ -56,16 +67,21 @@ public final class AttendeeActivity extends Activity {
         quantity=input("Ticket quantity (1–10)",InputType.TYPE_CLASS_NUMBER,2);quantity.setText("1");
         discount=input("Optional test discount",InputType.TYPE_CLASS_TEXT,32);
         prepare=button("Prepare order for review");reviewText=label("",16);pay=button("Confirm synthetic payment");
-        refresh=button("Refresh own order history");history=label("",15);status=label("Enter a fresh fixture proof.",16);
+        status=label("Enter a fresh fixture proof.",16);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         exit=button("Sign out and return to public information");
-        for(View view:new View[]{proof,connect,account,name,create,catalog,tiers,quantity,discount,prepare,reviewText,pay,refresh,history,status,exit})content.addView(view);
+        for(View view:new View[]{proof,connect,account,name,create,catalog,tiers,quantity,discount,prepare,reviewText,pay})content.addView(view);
+        wallet=new AttendeeWalletView(this,content);content.addView(status);content.addView(exit);
         connect.setOnClickListener(new View.OnClickListener(){public void onClick(View v){connect();}});
         create.setOnClickListener(new View.OnClickListener(){public void onClick(View v){register();}});
         catalog.setOnClickListener(new View.OnClickListener(){public void onClick(View v){catalog();}});
         prepare.setOnClickListener(new View.OnClickListener(){public void onClick(View v){prepare();}});
         pay.setOnClickListener(new View.OnClickListener(){public void onClick(View v){promptPayment();}});
-        refresh.setOnClickListener(new View.OnClickListener(){public void onClick(View v){history();}});
+        wallet.history.setOnClickListener(new View.OnClickListener(){public void onClick(View v){history();}});
+        wallet.receipt.setOnClickListener(new View.OnClickListener(){public void onClick(View v){receipt();}});
+        wallet.badge.setOnClickListener(new View.OnClickListener(){public void onClick(View v){badge(false);}});
+        wallet.offline.setOnClickListener(new View.OnClickListener(){public void onClick(View v){badge(true);}});
+        wallet.observeSelection(new Runnable(){public void run(){controls();}});
         exit.setOnClickListener(new View.OnClickListener(){public void onClick(View v){leave();finish();}});
         scroll.addView(content);setContentView(scroll);controls();
     }
@@ -84,7 +100,7 @@ public final class AttendeeActivity extends Activity {
         catalog.setEnabled(idle&&registered&&!selectionLocked);tiers.setEnabled(idle&&registered&&!selectionLocked);
         quantity.setEnabled(idle&&registered&&!selectionLocked);discount.setEnabled(idle&&registered&&!selectionLocked);
         prepare.setEnabled(idle&&registered&&!terminal&&review==null&&(selectionLocked||tiers.getSelectedItem()!=null));
-        pay.setEnabled(idle&&review!=null&&review.paymentRequired());refresh.setEnabled(idle&&connected);
+        pay.setEnabled(idle&&review!=null&&review.paymentRequired());if(wallet!=null)wallet.controls(idle,connected,badgeAvailable);
     }
     private interface Task<T>{T run()throws Exception;}
     private interface Done<T>{void accept(T result);}
@@ -98,7 +114,7 @@ public final class AttendeeActivity extends Activity {
             runOnUiThread(new Runnable(){public void run(){
                 if(!active||isDestroyed())return;
                 busy=false;
-                if(ok){try{done.accept(result);status.setText("Verified test provider response.");}
+                if(ok){try{done.accept(result);status.setText("Operation finished. Review displayed status.");}
                     catch(RuntimeException invalid){status.setText("Unexpected result; sign out and reconnect.");}}
                 else status.setText("Request unavailable or denied. Retry the same operation, or sign out. Check order history before starting a new order.");
                 controls();
@@ -112,11 +128,19 @@ public final class AttendeeActivity extends Activity {
         final String secret=proof.getText().toString();proof.setText("");
         if(secret.isEmpty()){status.setText("Enter the synthetic test proof.");return;}
         run(new Task<AttendeeFlow.Account>(){public AttendeeFlow.Account run()throws Exception{
-            if(flow!=null)flow.close();
+            if(flow!=null)flow.close();closeWallet();
             AttendeeClient client=FixtureAttendeeConfig.open();if(client==null)throw new IllegalStateException("No fixture");
             flow=new AttendeeFlow(client,new BooleanSupplier(){public boolean getAsBoolean(){return active;}});
-            return flow.connect(secret);
-        }},new Done<AttendeeFlow.Account>(){public void accept(AttendeeFlow.Account a){renderAccount(a);}});
+            AttendeeFlow.Account result=flow.connect(secret);
+            if(FixtureAttendeeConfig.badgeEnabled())try{
+                badgeVerifier=FixtureAttendeeConfig.badge();
+                if(badgeVerifier!=null)try{
+                    cacheKey=new AndroidBadgeKey();
+                    badgeCache=new BadgeCache(cacheKey.secret(),badgeVerifier,new LongSupplier(){public long getAsLong(){return android.os.SystemClock.elapsedRealtime();}});
+                }catch(Exception noCache){if(cacheKey!=null)cacheKey.close();cacheKey=null;badgeCache=null;}
+            }catch(Exception unsupported){badgeVerifier=null;}
+            return result;
+        }},new Done<AttendeeFlow.Account>(){public void accept(AttendeeFlow.Account a){badgeAvailable=badgeVerifier!=null;renderAccount(a);}});
     }
     private void register(){
         final String value=name.getText().toString();
@@ -162,27 +186,55 @@ public final class AttendeeActivity extends Activity {
                 }}).create();
         confirmation.show();
     }
+    private void clearCache(){if(badgeCache!=null)badgeCache.clear();cachedOrder=null;cachedHold=null;cachedSlot=0;}
+    private void closeWallet(){clearCache();if(badgeCache!=null)badgeCache.close();badgeCache=null;if(cacheKey!=null)cacheKey.close();cacheKey=null;badgeVerifier=null;}
     private void history(){
-        run(new Task<List<Map<?,?>>>(){public List<Map<?,?>> run()throws Exception{return flow.history();}},
-            new Done<List<Map<?,?>>>(){public void accept(List<Map<?,?>> rows){
-                StringBuilder text=new StringBuilder();
-                for(Map<?,?> row:rows){
-                    Object id=row.get("order_id"),state=row.get("state"),total=row.get("total_minor");
-                    if(!(id instanceof String)||!(state instanceof String)||!(total instanceof Long))continue;
-                    if(((String)id).length()>36||((String)state).length()>40||(Long)total<0)continue;
-                    text.append(id).append(" • ").append(state).append(" • ").append(AttendeeFlow.money((Long)total)).append('\n');
-                }
-                history.setText(text.length()==0?"No own orders found.":text.toString());
-            }});
+        wallet.clearDetails();
+        run(new Task<List<WalletData.Order>>(){public List<WalletData.Order> run()throws Exception{clearCache();return WalletData.orders(flow.history());}},
+            new Done<List<WalletData.Order>>(){public void accept(List<WalletData.Order> rows){wallet.showOrders(rows);}});
+    }
+    private static final class ReceiptResult{
+        final String order,receipt;final List<WalletData.Slot> slots;
+        ReceiptResult(String order,String receipt,List<WalletData.Slot> slots){this.order=order;this.receipt=receipt;this.slots=slots;}
+    }
+    private void receipt(){
+        WalletData.Order row=wallet.selected();if(row==null)return;final String id=row.id;wallet.clearDetails();
+        run(new Task<ReceiptResult>(){public ReceiptResult run()throws Exception{
+            clearCache();Map<String,Object> view=flow.receipt(id);String receipt=WalletData.receipt(view,id);
+            List<WalletData.Slot> slots=Boolean.TRUE.equals(view.get("receipt_available"))?WalletData.slots(flow.lines(id)):java.util.Collections.<WalletData.Slot>emptyList();
+            return new ReceiptResult(id,receipt,slots);
+        }},new Done<ReceiptResult>(){public void accept(ReceiptResult result){wallet.showReceipt(result.order,result.receipt,result.slots);}});
+    }
+    private static final class BadgeResult{
+        final BadgeDisplay.Verified verified;final boolean cached,cacheAvailable;final long displayMillis;
+        BadgeResult(BadgeDisplay.Verified verified,boolean cached,boolean cacheAvailable,long displayMillis){this.verified=verified;this.cached=cached;this.cacheAvailable=cacheAvailable;this.displayMillis=displayMillis;}
+    }
+    private void badge(final boolean offline){
+        final String order=wallet.detailsOrder();final WalletData.Slot slot=wallet.selectedSlot();
+        if(order==null||slot==null||!badgeAvailable)return;
+        wallet.clearBadge();
+        run(new Task<BadgeResult>(){public BadgeResult run()throws Exception{
+            if(offline){
+                if(badgeCache==null||!order.equals(cachedOrder)||!slot.hold.equals(cachedHold)||slot.number!=cachedSlot)throw new IllegalStateException("No matching cached badge");
+                return new BadgeResult(badgeCache.offline(),true,true,badgeCache.remainingMillis());
+            }
+            clearCache();String token=flow.badge(order,slot.hold,slot.number);
+            BadgeDisplay.Verified verified=badgeVerifier.verify(token);
+            if(badgeCache!=null){try{
+                badgeCache.store(token);cachedOrder=order;cachedHold=slot.hold;cachedSlot=slot.number;
+                return new BadgeResult(verified,false,true,verified.validForMillis);
+            }catch(Exception unavailable){clearCache();}}
+            return new BadgeResult(verified,false,false,verified.validForMillis);
+        }},new Done<BadgeResult>(){public void accept(BadgeResult result){wallet.render(result.verified,result.cached,result.cacheAvailable,result.displayMillis,new Runnable(){public void run(){controls();}});}});
     }
     private void leave(){
         if(closing)return;closing=true;active=false;
         if(confirmation!=null)confirmation.dismiss();
         if(content!=null)content.removeAllViews();
-        if(proof!=null)proof.setText("");if(name!=null)name.setText("");if(history!=null)history.setText("");
+        if(proof!=null)proof.setText("");if(name!=null)name.setText("");if(wallet!=null)wallet.clearDetails();
         if(reviewText!=null)reviewText.setText("");if(account!=null)account.setText("");
         review=null;pendingTier=null;pendingDiscount=null;
-        worker.execute(new Runnable(){public void run(){if(flow!=null){flow.close();flow=null;}}});worker.shutdown();
+        worker.execute(new Runnable(){public void run(){if(flow!=null){flow.close();flow=null;}closeWallet();}});worker.shutdown();
     }
     @Override protected void onPause(){leave();if(!isFinishing())finish();super.onPause();}
     @Override protected void onDestroy(){leave();super.onDestroy();}

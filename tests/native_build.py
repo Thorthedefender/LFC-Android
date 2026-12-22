@@ -18,7 +18,7 @@ def run(candidate,sdk):
         assert "package: name='lfc.android'" in output and "minSdkVersion:'26'" in output
         assert "targetSdkVersion:'35'" in output and "android.permission.INTERNET" in output
         with ZipFile(a) as archive:
-            assert archive.read("classes.dex").startswith(b"dex\n")
+            assert archive.read("classes.dex").startswith(b"dex\n") and b"Project Nayuki" in archive.read("assets/third-party-qr-license.txt")
             assert not any(n.startswith("META-INF/") for n in archive.namelist())
         cert,key=root/"cert.pem",root/"key.pem"
         subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-sha256","-nodes","-keyout",str(key),"-out",str(cert),"-days","1","-subj","/CN=synthetic-android","-addext","subjectAltName=IP:127.0.0.1"],check=True,capture_output=True,timeout=20)
@@ -29,6 +29,8 @@ def run(candidate,sdk):
         subprocess.run([str(tools/"zipalign"),"-c","4",str(c)],check=True,timeout=15)
         attendee=root/"attendee.json"
         raw={"reg_origin":"https://127.0.0.1:18083","org_id":"12345678-1234-4321-1234-123456789abc","event_id":"12345678-1234-4321-1234-123456789abd","test_ca_file":str(cert)}
+        import base64,time
+        raw.update(badge_public_key=base64.b64encode(bytes(range(32))).decode(),fixture_epoch=1800000000,fixture_created_epoch_ms=time.time_ns()//1000000)
         attendee.write_text(json.dumps(raw))
         fixture,h4=build(candidate,root/"attendee","apk",sdk,"35.0.0",config,attendee)
         assert h4!=h3 and h4!=h
@@ -37,8 +39,8 @@ def run(candidate,sdk):
         assert ".AttendeeActivity" in manifest and "android:exported" in manifest
         with ZipFile(fixture) as archive:
             dex=archive.read("classes.dex");assert b"AttendeeActivity" in dex and b"https://127.0.0.1:18083" in dex
-            assert b"PRIVATE KEY" not in dex
-        for i,invalid in enumerate(({**raw,"proof":"not-accepted"},{**raw,"reg_origin":"https://example.invalid:18083"},{**raw,"test_ca_file":str(key)})):
+            assert b"PRIVATE KEY" not in dex and b"BadgeDisplay" in dex and b"AndroidBadgeKey" in dex
+        for i,invalid in enumerate(({**raw,"proof":"not-accepted"},{**raw,"reg_origin":"https://example.invalid:18083"},{**raw,"test_ca_file":str(key)},{**raw,"badge_public_key":"private-not-valid"})):
             attendee.write_text(json.dumps(invalid))
             try:build(candidate,root/("bad"+str(i)),"apk",sdk,"35.0.0",None,attendee)
             except ValueError:pass
