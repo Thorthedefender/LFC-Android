@@ -12,6 +12,8 @@ import subprocess
 import tempfile
 from zipfile import ZipFile,ZipInfo,ZIP_STORED
 from consume_pin import parse_pin,verify_pin
+from update_fixture import java_source
+from update_source_pin import verify_update_sources
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -38,11 +40,12 @@ def java_compiler():
     return [java,"-m","jdk.compiler/com.sun.tools.javac.Main"]
 
 
-def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,test_attendee=None,test_staff=None,decoder_jar=None):
+def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,test_attendee=None,test_staff=None,decoder_jar=None,test_update=None):
     pin=parse_pin((ROOT/"config/foundation-pin.json").read_bytes(),"LFC-Android")
     artifacts=verify_pin(candidate.absolute(),pin)
+    verify_update_sources(ROOT)
     out=out.absolute();out.mkdir(parents=True,exist_ok=True)
-    target=out/("lfc-android-0.1.0-dev.12-unsigned.apk" if mode=="apk" else "lfc-android-portable-0.1.0-dev.12.jar")
+    target=out/("lfc-android-0.1.0-dev.13-unsigned.apk" if mode=="apk" else "lfc-android-portable-0.1.0-dev.13.jar")
     if target.exists():raise ValueError("Use empty output directory")
     with tempfile.TemporaryDirectory(prefix="lfc-android-build-") as temp:
         work=Path(temp);upstream=work/"lfc/presentation/PublicView.java";upstream.parent.mkdir(parents=True)
@@ -70,7 +73,9 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
             subprocess.run([*java_compiler(),"-source","8","-target","8","-Xlint:none","-d",str(classes),*(str(p) for p in qrfiles)],check=True,timeout=120)
         sources=[str(upstream),str(ROOT/"src/main/java/lfc/android/AppConfig.java"),str(ROOT/"src/main/java/lfc/android/PublicApplication.java"),str(ROOT/"src/main/java/lfc/android/MobileShell.java"),str(ROOT/"src/main/java/lfc/android/ScheduleContent.java"),str(ROOT/"src/main/java/lfc/android/EditorialContent.java"),str(ROOT/"src/main/java/lfc/android/PublicFeed.java"),str(ROOT/"src/main/java/lfc/android/NoticeInbox.java"),str(ROOT/"src/main/java/lfc/android/GalleryContent.java")]
         sources.extend(str(p) for p in sorted((ROOT/"src/main/java/lfc/android/api").glob("*.java")))
+        sources.extend(str(p) for p in sorted((ROOT/"src/main/java/lfc/update").glob("*.java")))
         if mode=="portable":
+            if test_update is not None:raise ValueError("Portable update requires runtime fixture")
             sources.append(str(ROOT/"src/portable/java/lfc/android/PortableMain.java"))
             subprocess.run([*java_compiler(),"-source","8","-target","8","-Xlint:all,-options","-Werror","-cp",str(classes),"-d",str(classes),*sources],check=True,timeout=120)
             jar_classes(classes,target,notice,decoder_notice)
@@ -86,6 +91,7 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
             if not android_jar.is_file():raise ValueError("Android API 35 platform unavailable")
             subprocess.run([*java_compiler(),"-source","8","-target","8","-bootclasspath",str(android_jar),"-d",str(classes),*(str(p) for p in qrfiles)],check=True,timeout=120)
             sources.append(str(ROOT/"src/main/java/lfc/android/MainActivity.java"))
+            update_config=work/"FixtureUpdateConfig.java";update_config.write_text(java_source(test_update,"lfc.android","attendee-staff-android"));sources.append(str(update_config))
             config=work/"FixtureFeedConfig.java"
             args=None
             if test_feed is not None:
@@ -183,5 +189,5 @@ if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--candidate",required=True,type=Path);p.add_argument("--output-dir",required=True,type=Path)
     p.add_argument("--mode",choices=("portable","apk"),required=True)
-    p.add_argument("--android-sdk",type=Path);p.add_argument("--build-tools");p.add_argument("--test-feed",type=Path);p.add_argument("--test-attendee",type=Path);p.add_argument("--test-staff",type=Path);p.add_argument("--decoder-jar",type=Path)
-    a=p.parse_args();build(a.candidate,a.output_dir,a.mode,a.android_sdk,a.build_tools,a.test_feed,a.test_attendee,a.test_staff,a.decoder_jar)
+    p.add_argument("--android-sdk",type=Path);p.add_argument("--build-tools");p.add_argument("--test-feed",type=Path);p.add_argument("--test-attendee",type=Path);p.add_argument("--test-staff",type=Path);p.add_argument("--decoder-jar",type=Path);p.add_argument("--test-update-config",type=Path)
+    a=p.parse_args();build(a.candidate,a.output_dir,a.mode,a.android_sdk,a.build_tools,a.test_feed,a.test_attendee,a.test_staff,a.decoder_jar,a.test_update_config)

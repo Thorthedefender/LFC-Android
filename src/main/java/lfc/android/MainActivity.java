@@ -29,7 +29,10 @@ public final class MainActivity extends Activity {
     private boolean suspended;
     private PublicFeed feed;
     private final java.util.concurrent.ExecutorService worker=java.util.concurrent.Executors.newSingleThreadExecutor();
-    private int generation;
+    private int generation,updateGeneration;
+    private Button updateButton;
+    private TextView updateResult;
+    private java.util.concurrent.Future<?> updatePending;
     private static final int STAFF_CAMERA=4811;
 
     @Override protected void onCreate(Bundle state) {
@@ -85,8 +88,24 @@ public final class MainActivity extends Activity {
                 else requestPermissions(new String[]{android.Manifest.permission.CAMERA},STAFF_CAMERA);
             }});content.addView(camera);
         }
+        updateButton=button("Check signed app update offer");
+        updateResult=label(16);updateResult.setText(FixtureUpdateConfig.enabled()?"Test update channel configured; no install.":"No approved test update channel configured.");
+        updateResult.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        updateButton.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){checkUpdate();}});content.addView(updateButton);content.addView(updateResult);
         scroll.addView(content);setContentView(scroll);
         configure();render();
+    }
+
+    private void checkUpdate(){
+        if(suspended||updateButton==null)return;
+        if(!FixtureUpdateConfig.enabled()){updateResult.setText("No approved test update channel configured.");return;}
+        if(updatePending!=null)updatePending.cancel(true);
+        final int request=++updateGeneration;updateButton.setEnabled(false);updateResult.setText("Checking signed test offer…");
+        updatePending=worker.submit(new Runnable(){public void run(){
+            String result;
+            try{result=FixtureUpdateConfig.check();}catch(Exception unavailable){result="No verified current test update offer. Installation remains disabled.";}
+            final String reply=result;runOnUiThread(new Runnable(){public void run(){if(!suspended&&!isDestroyed()&&request==updateGeneration){updateResult.setText(reply);updateButton.setEnabled(true);}}});
+        }});
     }
 
     private void openStaffCamera(){if(FixtureStaffConfig.enabled())startActivity(new android.content.Intent(this,StaffActivity.class));}
@@ -168,18 +187,18 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onPause(){
-        if(application!=null&&!suspended){application.suspend();suspended=true;++generation;}
+        if(application!=null&&!suspended){application.suspend();suspended=true;++generation;++updateGeneration;if(updatePending!=null)updatePending.cancel(true);if(updateResult!=null)updateResult.setText("No verified current test update offer.");}
         super.onPause();
     }
 
     @Override protected void onResume(){
         super.onResume();
         if(application!=null&&suspended){application.resume();suspended=false;}
-        if(status!=null){configure();render();}
+        if(status!=null){configure();render();if(updateButton!=null){updateButton.setEnabled(true);if(FixtureUpdateConfig.enabled())checkUpdate();}}
     }
 
     @Override protected void onDestroy(){
-        ++generation;if(pending!=null)pending.cancel(true);worker.shutdownNow();
+        ++generation;++updateGeneration;if(pending!=null)pending.cancel(true);if(updatePending!=null)updatePending.cancel(true);worker.shutdownNow();
         if(application!=null)application.close();
         super.onDestroy();
     }
