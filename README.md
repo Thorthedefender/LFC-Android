@@ -1,6 +1,6 @@
 # LFC-Android
 
-LFC native Android application, **Both attendee and staff experiences approved for development by Thor on 2026-12-22**; current dev.7 artifact remains public-only until protected implementation and tests are complete. Development 0.1.0-dev.7 (Transactions 004/007 public information, maps, notices and advisory cache; 011 test signing). Native SDK Activity compiles using standard Android controls; the independently testable Java core consumes the exact Foundation dev.18 portable public view. No account, private data, live network or staff operation. Only standard INTERNET permission for scoped public TLS development client.
+LFC native Android application, **Both attendee and staff experiences approved for development by Thor on 2026-12-22**; dev.7 handoff remains public-only. Development 0.1.0-dev.8 adds the tested attendee transport core; default native UI remains public-only until protected screen integration. Native SDK Activity compiles using standard Android controls; the independently testable Java core consumes the exact Foundation dev.18 portable public view. Protected Java account and checkout core connects only to explicitly pinned synthetic Reg endpoint; no production issuer, live network, staff operation or default private screen. Only standard INTERNET permission for scoped TLS development client.
 
 ```sh
 python scripts/build.py --candidate /path/to/foundation-candidate --output-dir dist/portable --mode portable
@@ -35,3 +35,5 @@ Portable public navigation and font/width lifecycle checks, native layout source
 - [011.01 current provider compatibility](docs/transactions/011.01-FINAL_COMPATIBILITY.md): exact Staff dev.18 and Website dev.15 public contracts and actual TLS revalidation. Runtime dev.7 unchanged.
 
 - [000.01 owner scope amendment](docs/transactions/000.01-OWNER_AUDIENCE.md): separate attendee and staff test modes; real issuer, policy, signing and target acceptance remain gates.
+
+- [005.01 native attendee transport core](docs/transactions/005.01-ATTENDEE_CORE.md): actual Java workflow against independently pinned Reg dev.17 and Staff dev.18 TLS; session in memory only, synthetic checkout, no card input. Native UI, OS secure storage and real issuer still pending.
