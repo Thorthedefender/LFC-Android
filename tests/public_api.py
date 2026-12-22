@@ -31,6 +31,7 @@ def run(candidate,staff_package):
         from staff_system.identity import StaffAuthority,seed_test_operator
         from staff_system.identity.directory import ADMIN_ACTIONS
         from staff_system.program import Programs,PublicProgramProvider,PublicProgramServer
+        from staff_system.vendors import Vendors
         staff_root=root/"staff"
         with LocalStore(StoreConfig(staff_root,"LFC-Staff-System","test")) as store:
             migrate(store);repo=StaffRepository(store)
@@ -52,6 +53,12 @@ def run(candidate,staff_package):
             assert program.review(tokens[0],scope,app,True)=="approved"
             assert program.schedule(tokens[0],scope,item,app,room,"2027-01-01T09:00:00.000Z","2027-01-01T10:00:00.000Z")=="scheduled"
             assert program.publish(tokens[0],scope,item,0)=="published"
+            vendors=Vendors(auth);pool,application=new_id(),new_id()
+            assert vendors.pool(tokens[0],scope,pool,"Synthetic booths",1,0)=="created"
+            assert vendors.apply(tokens[1],scope,application,pool,"Synthetic artist","artist",1)=="pending"
+            assert vendors.review(tokens[0],scope,application,True)=="approved"
+            assert vendors.publish(tokens[0],scope,application)=="published"
+
             cert,key=root/"cert.pem",root/"key.pem"
             subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-sha256","-nodes","-keyout",str(key),"-out",str(cert),"-days","1","-subj","/CN=synthetic-mobile","-addext","subjectAltName=IP:127.0.0.1","-addext","basicConstraints=critical,CA:TRUE"],check=True,capture_output=True,timeout=20)
             binary,_=build(candidate,root/"portable","portable")
