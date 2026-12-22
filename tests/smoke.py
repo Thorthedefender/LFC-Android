@@ -16,7 +16,7 @@ def run(candidate):
         with ZipFile(a) as z:assert b"Project Nayuki" in z.read("META-INF/LICENSE-NAYUKI.txt")
         main=["java","-cp",str(a),"lfc.android.PortableMain"]
         info=json.loads(subprocess.check_output([*main,"test"],text=True,timeout=10))
-        assert info=={"service":"LFC-Android","version":"0.1.0-dev.17","foundation_version":"0.1.0-dev.18","profile":"test","audience":"public-only","authenticated":False,"network":"disabled"}
+        assert info=={"service":"LFC-Android","version":"0.1.0-dev.18","foundation_version":"0.1.0-dev.18","profile":"test","audience":"public-only","authenticated":False,"network":"disabled"}
         assert subprocess.run([*main,"production"],capture_output=True,timeout=10).returncode==2
         classes=root/"test-classes";classes.mkdir()
         subprocess.run([*java_compiler(),"-source","8","-target","8","-Xlint:all,-options","-Werror","-cp",str(a),

@@ -42,7 +42,7 @@ final class StaffTransport {
         tls=SSLContext.getInstance("TLS");tls.init(null,tm.getTrustManagers(),null);
     }
     Map<String,Object> console(String command,String staff,String reg,Map<String,Object> data)throws IOException{
-        if(!command.matches("session-info|shifts|shift-apply|desk"))throw new IllegalArgumentException("Invalid staff command");
+        if(!command.matches("session-info|shifts|shift-apply|desk|program-admin|vendor-admin"))throw new IllegalArgumentException("Invalid staff command");
         return request(scope+"/console/"+command,staff,reg,CanonicalRequest.encode(data,32768));
     }
     Map<String,Object> offline(String device,String command,String staff,String reg,Map<String,Object> data)throws IOException{

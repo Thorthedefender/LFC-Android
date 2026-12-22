@@ -36,6 +36,8 @@ public final class StaffClient implements AutoCloseable {
     }
     private void guard()throws IOException{if(!connected())throw new IOException("Connect with verified native staff proof");}
     public synchronized Map<String,Object> session()throws IOException{guard();return console.console("session-info",staff,null,Collections.<String,Object>emptyMap());}
+    public synchronized StaffOperations.Program program()throws IOException{guard();return StaffOperations.program(console.console("program-admin",staff,null,Collections.<String,Object>emptyMap()));}
+    public synchronized StaffOperations.Vendors vendors()throws IOException{guard();return StaffOperations.vendors(console.console("vendor-admin",staff,null,Collections.<String,Object>emptyMap()));}
     public synchronized Map<String,Object> shifts()throws IOException{guard();return console.console("shifts",staff,null,Collections.<String,Object>emptyMap());}
     public synchronized Map<String,Object> applyShift(String shift)throws IOException{guard();return console.console("shift-apply",staff,null,fields("shift",RegistrationTransport.id(shift)));}
     private Map<String,Object> desk(String action,String resource,Map<String,Object> body,String operation)throws IOException{

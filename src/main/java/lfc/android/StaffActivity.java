@@ -24,6 +24,7 @@ import java.util.function.LongSupplier;
 import lfc.android.api.StaffClient;
 import lfc.android.api.StaffQueue;
 import lfc.android.api.StaffDesk;
+import lfc.android.api.StaffOperations;
 import lfc.android.api.BadgeDisplay;
 
 /** Non-exported separate staff synthetic mode. Scope and acknowledgement belong to providers. */
@@ -34,14 +35,15 @@ public final class StaffActivity extends Activity {
     private StaffClient client;
     private volatile StaffDesk desk;
     private StaffDeskView deskView;
+    private StaffOperationsView operationsView;
     private final android.os.Handler expiryWatch=new android.os.Handler(android.os.Looper.getMainLooper());
     private StaffDeviceStore device;
     private StaffQueue queue;
     private LongSupplier clock;
     private LinearLayout content,loginPanel,workspaceNav,shiftsPanel,admissionPanel,offlinePanel;
-    private Button shiftsTab,deskTab,admissionTab,offlineTab;
+    private Button shiftsTab,deskTab,admissionTab,offlineTab,programTab,vendorsTab;
     private int selectedSection=0;
-    private static final int SHIFTS=1,DESK=2,ADMISSION=3,OFFLINE=4;
+    private static final int SHIFTS=1,DESK=2,ADMISSION=3,OFFLINE=4,PROGRAM=5,VENDORS=6;
     private EditText staffProof,regProof,credential;
     private Button cameraButton;
     private android.view.TextureView cameraView;
@@ -75,16 +77,21 @@ public final class StaffActivity extends Activity {
         content.addView(dashboard);
         workspaceNav=panel();TextView navTitle=label("Staff workspaces",20);if(android.os.Build.VERSION.SDK_INT>=28)navTitle.setAccessibilityHeading(true);workspaceNav.addView(navTitle);
         shiftsTab=button("Shifts");deskTab=button("Registration desk");admissionTab=button("Admission");offlineTab=button("Offline device");
-        workspaceNav.addView(navRow(shiftsTab,deskTab));workspaceNav.addView(navRow(admissionTab,offlineTab));content.addView(workspaceNav);
+        workspaceNav.addView(navRow(shiftsTab,deskTab));workspaceNav.addView(navRow(admissionTab,offlineTab));
+        programTab=button("Program and rooms");vendorsTab=button("Vendor applications");workspaceNav.addView(navRow(programTab,vendorsTab));content.addView(workspaceNav);
         shiftsPanel=panel();heading(shiftsPanel,"Assigned-scope shifts");for(View v:new View[]{refreshShifts,shifts,shiftApply})shiftsPanel.addView(v);content.addView(shiftsPanel);
         deskView=new StaffDeskView(this);content.addView(deskView.section);
         admissionPanel=panel();heading(admissionPanel,"Badge admission");for(View v:new View[]{cameraButton,credential,scan})admissionPanel.addView(v);content.addView(admissionPanel);
         offlinePanel=panel();heading(offlinePanel,"Offline device and pending scans");
-        for(View v:new View[]{enroll,lease,pending,sync,revoke,discard,queueState})offlinePanel.addView(v);content.addView(offlinePanel);content.addView(exit);
+        for(View v:new View[]{enroll,lease,pending,sync,revoke,discard,queueState})offlinePanel.addView(v);content.addView(offlinePanel);operationsView=new StaffOperationsView(this);content.addView(operationsView.program);content.addView(operationsView.vendors);content.addView(exit);
         shiftsTab.setOnClickListener(new View.OnClickListener(){public void onClick(View v){selectSection(SHIFTS);}});
         deskTab.setOnClickListener(new View.OnClickListener(){public void onClick(View v){selectSection(DESK);}});
         admissionTab.setOnClickListener(new View.OnClickListener(){public void onClick(View v){selectSection(ADMISSION);}});
         offlineTab.setOnClickListener(new View.OnClickListener(){public void onClick(View v){selectSection(OFFLINE);}});
+        programTab.setOnClickListener(new View.OnClickListener(){public void onClick(View v){selectSection(PROGRAM);}});
+        vendorsTab.setOnClickListener(new View.OnClickListener(){public void onClick(View v){selectSection(VENDORS);}});
+        operationsView.refreshProgram.setOnClickListener(new View.OnClickListener(){public void onClick(View v){loadProgram();}});
+        operationsView.refreshVendors.setOnClickListener(new View.OnClickListener(){public void onClick(View v){loadVendors();}});
         deskView.lookup.setOnClickListener(new View.OnClickListener(){public void onClick(View v){deskLookup();}});
         deskView.reissue.setOnClickListener(new View.OnClickListener(){public void onClick(View v){confirmReplacement();}});
         deskView.retry.setOnClickListener(new View.OnClickListener(){public void onClick(View v){submitReplacement();}});
@@ -120,21 +127,28 @@ public final class StaffActivity extends Activity {
     private void selectSection(int section){
         if(!active||busy||!connected)return;stopCamera();
         if(selectedSection==DESK&&section!=DESK)deskView.clearResult();
+        if(selectedSection!=section)operationsView.clear();
         selectedSection=section;controls();
     }
     private void navigation(boolean idle,boolean replacementPending){
         boolean shift=connected&&hint("staff.shift.read"),registration=connected&&(hint("reg.attendee.lookup")||replacementPending);
         boolean admission=connected&&hint("reg.badge.checkin");
         boolean offline=admission||connected&&cached;
-        if(selectedSection==0&&connected)selectedSection=replacementPending?DESK:admission?ADMISSION:shift?SHIFTS:registration?DESK:offline?OFFLINE:0;
+        boolean program=connected&&hint("staff.program.manage"),vendors=connected&&hint("staff.vendor.manage");
+        if(selectedSection==0&&connected)selectedSection=replacementPending?DESK:admission?ADMISSION:shift?SHIFTS:registration?DESK:offline?OFFLINE:program?PROGRAM:vendors?VENDORS:0;
         loginPanel.setVisibility(connected?View.GONE:View.VISIBLE);dashboard.setVisibility(connected?View.VISIBLE:View.GONE);
         workspaceNav.setVisibility(connected?View.VISIBLE:View.GONE);
         shiftsTab.setEnabled(idle&&shift);deskTab.setEnabled(idle&&registration);admissionTab.setEnabled(idle&&admission);offlineTab.setEnabled(idle&&offline);
+        programTab.setEnabled(idle&&program);vendorsTab.setEnabled(idle&&vendors);programTab.setVisibility(program?View.VISIBLE:View.GONE);vendorsTab.setVisibility(vendors?View.VISIBLE:View.GONE);
         shiftsTab.setSelected(selectedSection==SHIFTS);deskTab.setSelected(selectedSection==DESK);admissionTab.setSelected(selectedSection==ADMISSION);offlineTab.setSelected(selectedSection==OFFLINE);
         shiftsPanel.setVisibility(shift&&selectedSection==SHIFTS?View.VISIBLE:View.GONE);
         deskView.section.setVisibility(registration&&selectedSection==DESK?View.VISIBLE:View.GONE);
         admissionPanel.setVisibility(admission&&selectedSection==ADMISSION?View.VISIBLE:View.GONE);
         offlinePanel.setVisibility(offline&&selectedSection==OFFLINE?View.VISIBLE:View.GONE);
+        operationsView.program.setVisibility(program&&selectedSection==PROGRAM?View.VISIBLE:View.GONE);
+        operationsView.vendors.setVisibility(vendors&&selectedSection==VENDORS?View.VISIBLE:View.GONE);
+        programTab.setSelected(selectedSection==PROGRAM);vendorsTab.setSelected(selectedSection==VENDORS);
+        operationsView.refreshProgram.setEnabled(idle&&program);operationsView.refreshVendors.setEnabled(idle&&vendors);
     }
     private int dp(int v){return (int)(v*getResources().getDisplayMetrics().density+.5f);}
     private TextView label(String text,int size){TextView v=new TextView(this);v.setText(text);v.setTextSize(size);v.setSaveEnabled(false);return v;}
@@ -194,6 +208,18 @@ public final class StaffActivity extends Activity {
             connected=true;dashboard.setText("Verified staff MFA: "+result.session.get("role")+"\nEvent: "+result.session.get("event_label")+"\nReg proof checked separately on each admission operation.");
             render(result.queue);status.setText(result.localReady?"Staff session verified.":"Staff verified; encrypted local device storage unavailable. Online only.");
         }});
+    }
+    private void loadProgram(){
+        if(!connected||!hint("staff.program.manage")||busy)return;
+        operationsView.clearProgram();
+        work(new Task<StaffOperations.Program>(){public StaffOperations.Program run()throws Exception{return client.program();}},
+            new Done<StaffOperations.Program>(){public void apply(StaffOperations.Program value){operationsView.show(value);status.setText("Current scoped Staff program loaded; read-only.");}});
+    }
+    private void loadVendors(){
+        if(!connected||!hint("staff.vendor.manage")||busy)return;
+        operationsView.clearVendors();
+        work(new Task<StaffOperations.Vendors>(){public StaffOperations.Vendors run()throws Exception{return client.vendors();}},
+            new Done<StaffOperations.Vendors>(){public void apply(StaffOperations.Vendors value){operationsView.show(value);status.setText("Current scoped Staff vendor applications loaded; read-only.");}});
     }
     private void deskLookup(){
         if(desk==null||!desk.canLookup())return;
@@ -329,6 +355,7 @@ public final class StaffActivity extends Activity {
     private void leave(){
         if(closing)return;closing=true;active=false;expiryWatch.removeCallbacks(expiryCheck);stopCamera();
         if(deskView!=null)deskView.clear();
+        if(operationsView!=null)operationsView.clear();
         if(content!=null)content.removeAllViews();
         if(staffProof!=null)staffProof.setText("");if(regProof!=null)regProof.setText("");if(credential!=null)credential.setText("");
         if(dashboard!=null)dashboard.setText("");if(queueState!=null)queueState.setText("");scanValue=null;scanId=null;operationId=null;
