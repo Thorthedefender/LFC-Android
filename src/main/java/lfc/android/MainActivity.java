@@ -30,6 +30,7 @@ public final class MainActivity extends Activity {
     private PublicFeed feed;
     private final java.util.concurrent.ExecutorService worker=java.util.concurrent.Executors.newSingleThreadExecutor();
     private int generation;
+    private static final int STAFF_CAMERA=4811;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -78,9 +79,23 @@ public final class MainActivity extends Activity {
                 startActivity(new android.content.Intent(MainActivity.this,StaffActivity.class));
             }});
             content.addView(staff);
+            Button camera=button("Staff camera — enable before test sign-in");
+            camera.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){
+                if(checkSelfPermission(android.Manifest.permission.CAMERA)==android.content.pm.PackageManager.PERMISSION_GRANTED)openStaffCamera();
+                else requestPermissions(new String[]{android.Manifest.permission.CAMERA},STAFF_CAMERA);
+            }});content.addView(camera);
         }
         scroll.addView(content);setContentView(scroll);
         configure();render();
+    }
+
+    private void openStaffCamera(){if(FixtureStaffConfig.enabled())startActivity(new android.content.Intent(this,StaffActivity.class));}
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
+        super.onRequestPermissionsResult(code,permissions,results);
+        if(code==STAFF_CAMERA&&FixtureStaffConfig.enabled()&&results.length==1){
+            if(results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)openStaffCamera();
+            else android.widget.Toast.makeText(this,"Camera not enabled; manual scanner is still available.",android.widget.Toast.LENGTH_LONG).show();
+        }
     }
 
     private int dp(int value){return (int)(value*getResources().getDisplayMetrics().density+0.5f);}

@@ -16,7 +16,7 @@ def run(candidate):
         with ZipFile(a) as z:assert b"Project Nayuki" in z.read("META-INF/LICENSE-NAYUKI.txt")
         main=["java","-cp",str(a),"lfc.android.PortableMain"]
         info=json.loads(subprocess.check_output([*main,"test"],text=True,timeout=10))
-        assert info=={"service":"LFC-Android","version":"0.1.0-dev.11","foundation_version":"0.1.0-dev.18","profile":"test","audience":"public-only","authenticated":False,"network":"disabled"}
+        assert info=={"service":"LFC-Android","version":"0.1.0-dev.12","foundation_version":"0.1.0-dev.18","profile":"test","audience":"public-only","authenticated":False,"network":"disabled"}
         assert subprocess.run([*main,"production"],capture_output=True,timeout=10).returncode==2
         classes=root/"test-classes";classes.mkdir()
         subprocess.run([*java_compiler(),"-source","8","-target","8","-Xlint:all,-options","-Werror","-cp",str(a),
@@ -25,7 +25,8 @@ def run(candidate):
         subprocess.run(["java","-cp",str(a)+os.pathsep+str(classes),"lfc.android.MobileShellTest"],check=True,timeout=5)
         manifest=ET.parse(ROOT/"src/main/AndroidManifest.xml").getroot()
         android="{http://schemas.android.com/apk/res/android}"
-        assert [p.get(android+"name") for p in manifest.findall("uses-permission")]==["android.permission.INTERNET"]
+        assert [p.get(android+"name") for p in manifest.findall("uses-permission")]==["android.permission.INTERNET","android.permission.CAMERA"]
+        assert any(p.get(android+"name")=="android.hardware.camera.any" and p.get(android+"required")=="false" for p in manifest.findall("uses-feature"))
         app=manifest.find("application")
         assert app.get(android+"allowBackup")=="false" and app.get(android+"usesCleartextTraffic")=="false"
         protected={a.get(android+"name"):a.get(android+"exported") for a in app.findall("activity")};assert protected[".AttendeeActivity"]==protected[".StaffActivity"]=="false"
