@@ -1,6 +1,6 @@
 # LFC-Android
 
-LFC native Android application, **public-only development** until Thor confirms the protected attendee/staff audience. Development 0.1.0-dev.7 (Transactions 004/007 public information, maps, notices and advisory cache; 011 test signing). Native SDK Activity compiles using standard Android controls; the independently testable Java core consumes the exact Foundation dev.18 portable public view. No account, private data, live network or staff operation. Only standard INTERNET permission for scoped public TLS development client.
+LFC native Android application, **Both attendee and staff experiences approved for development by Thor on 2026-12-22**; current dev.7 artifact remains public-only until protected implementation and tests are complete. Development 0.1.0-dev.7 (Transactions 004/007 public information, maps, notices and advisory cache; 011 test signing). Native SDK Activity compiles using standard Android controls; the independently testable Java core consumes the exact Foundation dev.18 portable public view. No account, private data, live network or staff operation. Only standard INTERNET permission for scoped public TLS development client.
 
 ```sh
 python scripts/build.py --candidate /path/to/foundation-candidate --output-dir dist/portable --mode portable
@@ -13,7 +13,7 @@ Portable tests use installed JDK21 compiler in Java 8 source/target mode (not An
 python scripts/build.py --candidate /path/to/foundation-candidate --output-dir dist/android --mode apk --android-sdk /path/to/android-sdk --build-tools 35.0.0
 ```
 
-API 35/min API 26 are provisional development settings, not final distribution policy. For emulator/device smoke and installation, use an approved nonproduction test signing key through standard Android apksigner, never production credentials. SDK/platform/build-tools, target APK compilation, signing and device installation are not available in the current environment. Do not claim APK verification from the portable archive.
+API 35/min API 26 are provisional development settings, not final distribution policy. For emulator/device smoke and installation, use an approved nonproduction test signing key through standard Android apksigner, never production credentials. Previous dev.7 SDK APK compilation and disposable signing were verified; target installation not verified. Re-provision verified SDK tooling as required. Do not claim APK verification from the portable archive.
 
 - [Scope plan](docs/BUILD_SCOPE_PLAN.md)
 - [001 scaffold evidence](docs/transactions/001-ANDROID_SCAFFOLD.md)
@@ -21,15 +21,17 @@ API 35/min API 26 are provisional development settings, not final distribution p
 - [003 public API evidence](docs/transactions/003-PUBLIC_API.md)
 - [004 public content and cache](docs/transactions/004-PUBLIC_CONTENT_CACHE.md)
 
-Portable public navigation and font/width lifecycle checks, native layout source with responsive row/stack, OS text/button semantics, saved public route on rotation. Actual rotation/foldable/accessibility remains target device gate. Actual bounded typed Java public schedule client against exact pinned Staff provider TLS (portable runtime executed), strict event selection and no redirects/untrusted certificates. Test with isolated pinned Foundation and Staff dev.18 using python tests/public_api.py. Android protected audience, native credential access and live issuer remain undecided. Actual published public vendor and schedule TLS, bounded durable public cache with explicit offline/not-current and expiry, corruption and scope denial. Native Activity explicit public fixture connection, current editorial maps/notices and actual SDK build verified; real device UX remains an acceptance gate. Protected modes 005/006/008/009/010 cannot be enabled without owner audience decision. Protected client modes require owner audience decision and owning backend authorization. No GitHub Actions without prior approval.
+Portable public navigation and font/width lifecycle checks, native layout source with responsive row/stack, OS text/button semantics, saved public route on rotation. Actual rotation/foldable/accessibility remains target device gate. Actual bounded typed Java public schedule client against exact pinned Staff provider TLS (portable runtime executed), strict event selection and no redirects/untrusted certificates. Test with isolated pinned Foundation and Staff dev.18 using python tests/public_api.py. Android protected implementation, native credential custody and live issuer remain outstanding. Actual published public vendor and schedule TLS, bounded durable public cache with explicit offline/not-current and expiry, corruption and scope denial. Native Activity explicit public fixture connection, current editorial maps/notices and actual SDK build verified; real device UX remains an acceptance gate. Protected modes 005/006/008/009/010 are now in approved development scope and require separate owning backend authorization. No GitHub Actions without prior approval.
 
 - [004.01 public editorial content](docs/transactions/004.01-PUBLIC_CONTENT.md): verified Website pages, media alt text/attribution, and exact event binding. Native Activity has explicit fixture-only feed configuration; default build stays disconnected. No private account access.
 
 - [004.02 actual SDK build evidence](docs/transactions/004.02-NATIVE_BUILD.md): official API 35/build-tools 35.0.0 toolchain, actual unsigned APK assembly and structural validation. Use `python tests/native_build.py /path/to/foundation-candidate /path/to/android-sdk`. See `config/android-toolchain-test.json` for development input hashes. No installation or release signing is claimed.
 
 - [004.03 public maps/media](docs/transactions/004.03-PUBLIC_MEDIA.md) uses current approved normalized Website PNG and metadata; real Java TLS plus actual SDK build.
-- [007 public in-app notices](docs/transactions/007-PUBLIC_NOTICES.md) has local optional news preference and read tracking, no push or protected mode. Remaining attendee/staff functions and notification transport require owner audience/policy decision.
+- [007 public in-app notices](docs/transactions/007-PUBLIC_NOTICES.md) has local optional news preference and read tracking, no push or protected mode. Remaining attendee/staff functions are approved for development; real notification transport still requires policy.
 
-- [011 disposable test APK signing](docs/transactions/011-TEST_DISTRIBUTION.md): actual SDK output and official apksigner v2 verification using a newly generated disposable key; no official signature, device installation or update claim. Protected audience and notification delivery remain gated.
+- [011 disposable test APK signing](docs/transactions/011-TEST_DISTRIBUTION.md): actual SDK output and official apksigner v2 verification using a newly generated disposable key; no official signature, device installation or update claim. Protected implementation and real notification delivery remain outstanding.
 
 - [011.01 current provider compatibility](docs/transactions/011.01-FINAL_COMPATIBILITY.md): exact Staff dev.18 and Website dev.15 public contracts and actual TLS revalidation. Runtime dev.7 unchanged.
+
+- [000.01 owner scope amendment](docs/transactions/000.01-OWNER_AUDIENCE.md): separate attendee and staff test modes; real issuer, policy, signing and target acceptance remain gates.
