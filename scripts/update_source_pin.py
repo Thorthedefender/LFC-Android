@@ -3,7 +3,7 @@ import hashlib,json
 def verify_update_sources(root):
     p=json.loads((Path(root)/"config/native-update-source-pin.json").read_text())
     expected={"scripts/update_fixture.py","src/main/java/lfc/update/NativeOffer.java","src/main/java/lfc/update/NativeOfferSource.java","src/main/java/lfc/update/NativeStage.java"}
-    if set(p)!={"provider","provider_version","provider_commit","files"} or p["provider"]!="LFC-Foundation" or p["provider_version"]!="0.1.0-dev.31" or p["provider_commit"]!="62ba787dab4d1431462d88345bdf7f66af7040f7" or set(p["files"])!=expected:raise ValueError("Invalid independent updater source pin")
+    if set(p)!={"provider","provider_version","provider_commit","files"} or p["provider"]!="LFC-Foundation" or p["provider_version"]!="0.1.0-dev.38" or p["provider_commit"]!="f9d878e1137648900a784df2f98f7ae79c613ad0" or set(p["files"])!=expected:raise ValueError("Invalid independent updater source pin")
     for name,digest in p["files"].items():
         file=Path(root)/name
         if file.is_symlink() or not file.is_file() or hashlib.sha256(file.read_bytes()).hexdigest()!=digest:raise ValueError("Native update source pin mismatch")

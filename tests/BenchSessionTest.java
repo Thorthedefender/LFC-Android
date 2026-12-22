@@ -6,6 +6,7 @@ import lfc.android.api.AttendeeClient;
 import lfc.android.api.StaffClient;
 import lfc.android.api.BenchSession;
 import lfc.bench.BenchProfile;
+import lfc.update.NativeOfferSource;
 
 public final class BenchSessionTest {
     private static void require(boolean v){if(!v)throw new IllegalStateException("Bench invariant failed");}
@@ -17,10 +18,16 @@ public final class BenchSessionTest {
         elapsed.addAndGet(5000);wall.addAndGet(5);require(s.clock()==1800000005L);
         AttendeeClient a=new AttendeeClient(s,s::active);
         StaffClient staff=new StaffClient(s,s::active);
+        NativeOfferSource offers=null;
+        if(profile.hasUpdate()){offers=new NativeOfferSource(profile,s::active);require(profile.origin("port_update").equals("https://192.168.1.25:17100"));}
+        else try{new NativeOfferSource(profile,s::active);throw new IllegalStateException("V1 update accepted");}catch(java.security.GeneralSecurityException good){}
+
         require(staff.org().equals(profile.org())&&staff.event().equals(profile.event()));
         try{new AttendeeClient(profile.origin("port_attendee"),profile.org(),profile.event(),profile.certificateBase64());throw new IllegalStateException("Legacy private host accepted");}
         catch(IllegalArgumentException good){}
         wall.set(issued-1);require(!s.active());
+        if(offers!=null)try{offers.checkBound();throw new IllegalStateException("Expired update request sent");}catch(java.io.IOException denied){require(denied.getMessage().contains("profile expired"));}
+
         try{a.catalog();throw new IllegalStateException("Expired attendee sent");}catch(java.io.IOException denied){require(denied.getMessage().equals("Bench profile expired"));}
         try{staff.connect("synthetic-staff","synthetic-reg");throw new IllegalStateException("Expired staff sent");}catch(java.io.IOException denied){require(denied.getMessage().equals("Bench profile expired"));}
         wall.set(issued+6);elapsed.set(7000L);require(!s.active());
