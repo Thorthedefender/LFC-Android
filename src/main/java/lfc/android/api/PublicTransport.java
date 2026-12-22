@@ -11,13 +11,18 @@ import java.net.URI;
 public final class PublicTransport {
     private final URI origin;
     private final SSLContext context;
+    private final java.util.function.BooleanSupplier valid;
 
-    public PublicTransport(String value,SSLContext context){
+    public PublicTransport(String value,SSLContext context){this(value,context,false,new java.util.function.BooleanSupplier(){public boolean getAsBoolean(){return true;}});}
+    public PublicTransport(BenchSession scope,String port,SSLContext context,java.util.function.BooleanSupplier valid)throws Exception{
+        this(scope.profile().origin(port),context,true,valid);
+    }
+    private PublicTransport(String value,SSLContext context,boolean lan,java.util.function.BooleanSupplier valid){
         try{origin=new URI(value);}catch(Exception e){throw new IllegalArgumentException("Invalid origin");}
-        if(!"https".equals(origin.getScheme())||!"127.0.0.1".equals(origin.getHost())||origin.getPort()<1||origin.getPort()>65535||
-            origin.getRawUserInfo()!=null||origin.getRawQuery()!=null||origin.getRawFragment()!=null||!origin.getPath().isEmpty()||context==null)
+        if(!"https".equals(origin.getScheme())||!(lan?lfc.bench.BenchProfile.privateIPv4(origin.getHost()):"127.0.0.1".equals(origin.getHost()))||origin.getPort()<1||origin.getPort()>65535||
+            origin.getRawUserInfo()!=null||origin.getRawQuery()!=null||origin.getRawFragment()!=null||!origin.getPath().isEmpty()||context==null||valid==null)
             throw new IllegalArgumentException("Test HTTPS origin required");
-        this.context=context;
+        this.context=context;this.valid=valid;
     }
 
     public Object get(String path) throws IOException {return Json.parse(getBytes(path));}
@@ -36,7 +41,8 @@ public final class PublicTransport {
         return raw;
     }
     private byte[] bytes(String path,String type,int max) throws IOException {
-        HttpsURLConnection conn=(HttpsURLConnection)origin.resolve(path).toURL().openConnection();
+        if(!valid.getAsBoolean())throw new IOException("Bench profile expired");
+        HttpsURLConnection conn=(HttpsURLConnection)origin.resolve(path).toURL().openConnection(java.net.Proxy.NO_PROXY);
         conn.setSSLSocketFactory(context.getSocketFactory());
         // Keep default strict HTTPS hostname verification.
         conn.setInstanceFollowRedirects(false);conn.setConnectTimeout(3000);conn.setReadTimeout(3000);

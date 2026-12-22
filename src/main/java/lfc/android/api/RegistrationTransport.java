@@ -20,9 +20,16 @@ final class RegistrationTransport {
     private final URI origin;
     private final SSLContext tls;
     private final String base,publicPath;
-    RegistrationTransport(String origin,String org,String event,String ca) throws Exception{
+    private final java.util.function.BooleanSupplier valid;
+    RegistrationTransport(String origin,String org,String event,String ca)throws Exception{
+        this(origin,org,event,ca,false,new java.util.function.BooleanSupplier(){public boolean getAsBoolean(){return true;}});
+    }
+    RegistrationTransport(String origin,String org,String event,String ca,boolean lan,java.util.function.BooleanSupplier valid)throws Exception{
+        if(valid==null)throw new IllegalArgumentException("Missing fixture lifetime");
+        this.valid=valid;
+
         this.origin=new URI(origin);
-        if(!"https".equals(this.origin.getScheme())||!"127.0.0.1".equals(this.origin.getHost())||this.origin.getPort()<1||this.origin.getPort()>65535||
+        if(!"https".equals(this.origin.getScheme())||!(lan?lfc.bench.BenchProfile.privateIPv4(this.origin.getHost()):"127.0.0.1".equals(this.origin.getHost()))||this.origin.getPort()<1||this.origin.getPort()>65535||
             this.origin.getRawUserInfo()!=null||this.origin.getRawQuery()!=null||this.origin.getRawFragment()!=null||!this.origin.getPath().isEmpty())
             throw new IllegalArgumentException("Test HTTPS origin required");
         id(org);id(event);
@@ -51,6 +58,7 @@ final class RegistrationTransport {
     }
     @SuppressWarnings("unchecked")
     private Map<String,Object> request(String path,String token,byte[] body)throws IOException{
+        if(!valid.getAsBoolean())throw new IOException("Bench profile expired");
         HttpsURLConnection conn=(HttpsURLConnection)origin.resolve(path).toURL().openConnection(Proxy.NO_PROXY);
         conn.setSSLSocketFactory(tls.getSocketFactory());
         conn.setInstanceFollowRedirects(false);conn.setConnectTimeout(3000);conn.setReadTimeout(3000);

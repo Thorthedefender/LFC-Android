@@ -1,8 +1,5 @@
 {
-  "provider": "LFC-Reg-System",
-  "version": "0.1.0-dev.19",
-  "source_commit": "b8cc4e74143c44a5fd2eb6ef682151da5a368873",
-  "artifact_sha256": "aea36be6bfe2bbf95f0eb4e36aced59109bbcbae2ae3cbd0dead2bdb8d718055",
+  "artifact_sha256": "6de9cac8d8c28f7bb42d3f1a2ea5f48f19fe0ddda49ebf0af91d0c1ad99ed08b",
   "contracts": {
     "reg-android-desk-v1.json": {
       "path": "reg_system/desk/android-desk-v1.json",
@@ -13,5 +10,8 @@
       "sha256": "0750123831df16d3da5957f52d5e6e87c82707191bb11054aa874097eb55fa8e"
     }
   },
-  "status": "development-only"
+  "provider": "LFC-Reg-System",
+  "source_commit": "5c5db32af3bca54e14401e4255a6f16e8a1774f8",
+  "status": "development-only",
+  "version": "0.1.0-dev.20"
 }

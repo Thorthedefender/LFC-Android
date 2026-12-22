@@ -15,6 +15,11 @@ public final class StaffClient implements AutoCloseable {
         this.org=RegistrationTransport.id(org);this.event=RegistrationTransport.id(event);
         console=new StaffTransport(consoleOrigin,org,event,ca);offline=new StaffTransport(offlineOrigin,org,event,ca);
     }
+    public StaffClient(BenchSession scope,java.util.function.BooleanSupplier valid)throws Exception{
+        lfc.bench.BenchProfile p=scope.profile();org=p.org();event=p.event();
+        console=new StaffTransport(p.origin("port_console"),org,event,p.certificateBase64(),true,valid);
+        offline=new StaffTransport(p.origin("port_offline"),org,event,p.certificateBase64(),true,valid);
+    }
     private static Map<String,Object> fields(Object... pairs){
         Map<String,Object> m=new LinkedHashMap<>();for(int i=0;i<pairs.length;i+=2)m.put((String)pairs[i],pairs[i+1]);return m;
     }
