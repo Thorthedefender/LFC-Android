@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+dist/
+*.apk
+*.aab
+*.jar
+*.class
+*.jks
+*.keystore
+local.properties

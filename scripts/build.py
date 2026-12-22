@@ -1,0 +1,85 @@
+"""Build deterministic portable Java archive, or unsigned Android SDK APK."""
+import argparse
+import hashlib
+from io import BytesIO
+from pathlib import Path
+import os
+import shutil
+import subprocess
+import tempfile
+from zipfile import ZipFile,ZipInfo,ZIP_STORED
+from consume_pin import parse_pin,verify_pin
+
+ROOT=Path(__file__).resolve().parents[1]
+
+
+def jar_classes(directory,target):
+    with ZipFile(target,"x") as archive:
+        for path in sorted(directory.rglob("*.class")):
+            info=ZipInfo(path.relative_to(directory).as_posix(),(1980,1,1,0,0,0))
+            info.compress_type=ZIP_STORED;info.create_system=3;info.external_attr=0o100644<<16
+            archive.writestr(info,path.read_bytes())
+
+
+def java_compiler():
+    javac=shutil.which("javac")
+    if javac:return [javac]
+    java=shutil.which("java")
+    if not java:raise ValueError("JDK unavailable")
+    return [java,"-m","jdk.compiler/com.sun.tools.javac.Main"]
+
+
+def build(candidate,out,mode,android_sdk=None,build_tools=None):
+    pin=parse_pin((ROOT/"config/foundation-pin.json").read_bytes(),"LFC-Android")
+    artifacts=verify_pin(candidate.absolute(),pin)
+    out=out.absolute();out.mkdir(parents=True,exist_ok=True)
+    target=out/("lfc-android-0.1.0-dev.1-unsigned.apk" if mode=="apk" else "lfc-android-portable-0.1.0-dev.1.jar")
+    if target.exists():raise ValueError("Use empty output directory")
+    with tempfile.TemporaryDirectory(prefix="lfc-android-build-") as temp:
+        work=Path(temp);upstream=work/"lfc/presentation/PublicView.java";upstream.parent.mkdir(parents=True)
+        with ZipFile(BytesIO(artifacts[pin["artifacts"][1]["name"]])) as archive:
+            upstream.write_bytes(archive.read("native/android/lfc/presentation/PublicView.java"))
+        classes=work/"classes";classes.mkdir()
+        sources=[str(upstream),str(ROOT/"src/main/java/lfc/android/AppConfig.java"),str(ROOT/"src/main/java/lfc/android/PublicApplication.java")]
+        if mode=="portable":
+            sources.append(str(ROOT/"src/portable/java/lfc/android/PortableMain.java"))
+            subprocess.run([*java_compiler(),"-source","8","-target","8","-Xlint:all,-options","-Werror","-d",str(classes),*sources],check=True,timeout=120)
+            jar_classes(classes,target)
+        else:
+            if android_sdk is None or build_tools is None:raise ValueError("Explicit Android SDK and build-tools version required")
+            android_jar=android_sdk.resolve()/"platforms/android-35/android.jar"
+            tools=android_sdk.resolve()/"build-tools"/build_tools
+            def tool(name):
+                for suffix in ("",".exe",".bat"):
+                    p=tools/(name+suffix)
+                    if p.is_file():return str(p)
+                raise ValueError("Required Android SDK build tool unavailable: "+name)
+            if not android_jar.is_file():raise ValueError("Android API 35 platform unavailable")
+            sources.append(str(ROOT/"src/main/java/lfc/android/MainActivity.java"))
+            subprocess.run([*java_compiler(),"-source","8","-target","8","-bootclasspath",str(android_jar),"-d",str(classes),*sources],check=True,timeout=120)
+            compiled=work/"classes.jar";jar_classes(classes,compiled)
+            dex=work/"dex";dex.mkdir()
+            subprocess.run([tool("d8"),"--min-api","26","--lib",str(android_jar),"--output",str(dex),str(compiled)],check=True,timeout=120)
+            resources=work/"resources.apk"
+            subprocess.run([tool("aapt2"),"link","-o",str(resources),"-I",str(android_jar),"--manifest",str(ROOT/"src/main/AndroidManifest.xml")],check=True,timeout=120)
+            unaligned=work/"unaligned.apk"
+            with ZipFile(resources) as src,ZipFile(unaligned,"x") as dst:
+                for info in sorted(src.infolist(),key=lambda item:item.filename):
+                    normalized=ZipInfo(info.filename,(1980,1,1,0,0,0));normalized.compress_type=info.compress_type
+                    dst.writestr(normalized,src.read(info))
+                for path in sorted(dex.glob("classes*.dex")):
+                    info=ZipInfo(path.name,(1980,1,1,0,0,0));info.compress_type=ZIP_STORED
+                    dst.writestr(info,path.read_bytes())
+            subprocess.run([tool("zipalign"),"-f","4",str(unaligned),str(target)],check=True,timeout=120)
+            with ZipFile(target) as archive:
+                if not {"AndroidManifest.xml","classes.dex"}<=set(archive.namelist()):raise ValueError("Incomplete unsigned APK")
+    digest=hashlib.sha256(target.read_bytes()).hexdigest();print(digest,target)
+    return target,digest
+
+
+if __name__=="__main__":
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--candidate",required=True,type=Path);p.add_argument("--output-dir",required=True,type=Path)
+    p.add_argument("--mode",choices=("portable","apk"),required=True)
+    p.add_argument("--android-sdk",type=Path);p.add_argument("--build-tools")
+    a=p.parse_args();build(a.candidate,a.output_dir,a.mode,a.android_sdk,a.build_tools)
