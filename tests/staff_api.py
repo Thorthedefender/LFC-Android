@@ -35,6 +35,8 @@ def run(candidate,staff,reg,interactive=False):
         from staff_system.operations.shifts import Shifts
         from staff_system.program import Programs
         from staff_system.vendors import Vendors
+        from staff_system.logistics.workboard import Workboard
+        from staff_system.logistics.inventory import Inventory
         from staff_system.identity.directory import ADMIN_ACTIONS
         from staff_system.integration import EventReferenceProvider,ServiceDirectory,ReferenceServer
         from staff_system.integration.desk_client import RegDeskClient
@@ -91,6 +93,13 @@ def run(candidate,staff,reg,interactive=False):
             assert vendors.apply(otherstaff,staffscope,app,pool,"Synthetic artist","artist",1)=="pending"
             assert vendors.review(staffproof,staffscope,app,True)=="approved"
             assert vendors.publish(staffproof,staffscope,app)=="published"
+            members={actor:member for actor,member in store.connection.execute("SELECT actor_id,id FROM staff_memberships WHERE org_id=? AND edition_id=?",(org,event))}
+            board=Workboard(auth);task,other_task,notice,item=[new_id() for _ in range(4)]
+            assert board.create_task(staffproof,staffscope,task,department,members[staff_actor],"Synthetic assigned task")=="assigned"
+            assert board.create_task(staffproof,staffscope,other_task,department,members[other_actor],"Synthetic other task")=="assigned"
+            assert board.announce(staffproof,staffscope,notice,"Synthetic notice","Current test notice")=="published"
+            assert Inventory(auth).create(staffproof,staffscope,item,department,"Synthetic radio",2)=="created"
+
 
         class Directory:
             def resolve(self,issuer,subject):

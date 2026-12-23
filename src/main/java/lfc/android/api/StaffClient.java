@@ -36,6 +36,11 @@ public final class StaffClient implements AutoCloseable {
     }
     private void guard()throws IOException{if(!connected())throw new IOException("Connect with verified native staff proof");}
     public synchronized Map<String,Object> session()throws IOException{guard();return console.console("session-info",staff,null,Collections.<String,Object>emptyMap());}
+    public synchronized Workboard.View workboard()throws IOException{guard();return Workboard.parse(console.console("operations-dashboard",staff,null,Collections.<String,Object>emptyMap()),event);}
+    public synchronized String advanceTask(Workboard.Task task,String target,boolean manager)throws IOException{
+        guard();if(task==null||!task.permits(target,manager))throw new IllegalArgumentException("Invalid current task transition");
+        return Workboard.confirmed(console.console("task-advance",staff,null,fields("task",task.id,"expected",task.revision,"target",target)),target);
+    }
     public synchronized StaffOperations.Program program()throws IOException{guard();return StaffOperations.program(console.console("program-admin",staff,null,Collections.<String,Object>emptyMap()));}
     public synchronized StaffOperations.Vendors vendors()throws IOException{guard();return StaffOperations.vendors(console.console("vendor-admin",staff,null,Collections.<String,Object>emptyMap()));}
     public synchronized Map<String,Object> shifts()throws IOException{guard();return console.console("shifts",staff,null,Collections.<String,Object>emptyMap());}
