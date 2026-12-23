@@ -123,7 +123,8 @@ public final class StaffDesk implements AutoCloseable {
         if(!valid())throw new IOException("Staff workspace expired");
         Map<String,Object> envelope=client.reissue(attempt.badge,attempt.request,attempt.operation);
         if(!valid())throw new IOException("Staff workspace expired");
-        BadgeDisplay.Verified result=parseReplacement(envelope,attempt.badge,attempt.revision,verifier);
+        BadgeDisplay.Verified result=parseReplacement(envelope,attempt.badge,attempt.revision,verifier,this::valid);
+        if(!valid())throw new IOException("Staff workspace expired");
         journal.settled(attempt);pending=null;current=null;
         return result;
     }
@@ -139,10 +140,14 @@ public final class StaffDesk implements AutoCloseable {
     }
 
     static BadgeDisplay.Verified parseReplacement(Map<String,Object> envelope,String priorId,long priorRevision,BadgeDisplay verifier)throws IOException{
+        return parseReplacement(envelope,priorId,priorRevision,verifier,null);
+    }
+    static BadgeDisplay.Verified parseReplacement(Map<String,Object> envelope,String priorId,long priorRevision,BadgeDisplay verifier,BooleanSupplier active)throws IOException{
         Map<?,?> row=responded(envelope);keys(row,"badge_id","revision","credential");
         if(verifier==null||priorId==null||!identifier(row,"badge_id").equals(priorId)||number(row,"revision")<=priorRevision)
             throw new IOException("Replacement identity or revision mismatch");
-        BadgeDisplay.Verified result=verifier.verify(text(row,"credential",2048));
+        String credential=text(row,"credential",2048);
+        BadgeDisplay.Verified result=active==null?verifier.verify(credential):verifier.verifyReplacement(credential,priorId,number(row,"revision"),active);
         if(!result.badgeId.equals(priorId)||result.revision!=number(row,"revision"))throw new IOException("Signed replacement mismatch");
         return result;
     }

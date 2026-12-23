@@ -47,7 +47,7 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
     verify_update_sources(ROOT)
     verify_bench_source(ROOT)
     out=out.absolute();out.mkdir(parents=True,exist_ok=True)
-    target=out/("lfc-android-0.1.0-dev.22-unsigned.apk" if mode=="apk" else "lfc-android-portable-0.1.0-dev.22.jar")
+    target=out/("lfc-android-0.1.0-dev.23-unsigned.apk" if mode=="apk" else "lfc-android-portable-0.1.0-dev.23.jar")
     if target.exists():raise ValueError("Use empty output directory")
     with tempfile.TemporaryDirectory(prefix="lfc-android-build-") as temp:
         work=Path(temp);upstream=work/"lfc/presentation/PublicView.java";upstream.parent.mkdir(parents=True)

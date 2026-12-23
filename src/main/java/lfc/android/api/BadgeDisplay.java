@@ -15,6 +15,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.LongSupplier;
+import java.util.function.BooleanSupplier;
 
 /** Signed Reg display credential, not an admission decision. No private data beyond credential. */
 public final class BadgeDisplay {
@@ -55,6 +56,15 @@ public final class BadgeDisplay {
         }
     }
     public Verified verify(String token)throws IOException{
+        return verifyInternal(token,null,0,null);
+    }
+    /** Only the exact authenticated replacement response can wait for a one-second
+     * monotonic fixture-clock boundary; verification never accepts a future token. */
+    Verified verifyReplacement(String token,String badge,long revision,BooleanSupplier active)throws IOException{
+        if(badge==null||revision<1||active==null)throw new IOException("Exact replacement required");
+        return verifyInternal(token,badge,revision,active);
+    }
+    private Verified verifyInternal(String token,String expectedBadge,long expectedRevision,BooleanSupplier active)throws IOException{
         try{
             if(token==null||token.length()>2048||!token.matches("[A-Za-z0-9_.-]+"))throw new IOException("Invalid badge");
             String[] parts=token.split("\\.",-1);if(parts.length!=3||!"LFCB1".equals(parts[0]))throw new IOException("Invalid badge");
@@ -67,7 +77,28 @@ public final class BadgeDisplay {
             String badge=RegistrationTransport.id((String)row.get("badge_id"));RegistrationTransport.id((String)row.get("credential_id"));
             long issued=Instant.parse((String)row.get("issued_at")).getEpochSecond(),expires=Instant.parse((String)row.get("expires_at")).getEpochSecond();
             long revision=(Long)row.get("revision"),current=now.getAsLong();
-            if(revision<1||revision>10000||issued>current||expires<=current||expires<=issued)throw new IOException("Badge expired or outside validity");
+            if(revision<1||revision>10000||expires<=current||expires<=issued)throw new IOException("Badge expired or outside validity");
+            if(expectedBadge!=null&&(!expectedBadge.equals(badge)||revision!=expectedRevision||!active.getAsBoolean()))
+                throw new IOException("Signed replacement mismatch or inactive workspace");
+            if(issued>current){
+                // Never wait on generic/cached/attendee credentials, malformed or
+                // mismatched receipts, or a credential further than one second ahead.
+                if(active==null||current==Long.MAX_VALUE||issued!=current+1)throw new IOException("Badge expired or outside validity");
+                long begin=System.nanoTime();
+                while(issued>current){
+                    if(!active.getAsBoolean()||System.nanoTime()-begin>=1_250_000_000L)
+                        throw new IOException("Badge clock boundary unavailable");
+                    try{Thread.sleep(20);}catch(InterruptedException interrupted){
+                        Thread.currentThread().interrupt();throw new IOException("Badge verification interrupted");
+                    }
+                    if(System.nanoTime()-begin>=1_250_000_000L)throw new IOException("Badge clock boundary unavailable");
+                    long observed=now.getAsLong();
+                    if(observed<current)throw new IOException("Badge clock moved backwards");
+                    current=observed;
+                }
+            }
+            if(issued>current||expires<=current||active!=null&&!active.getAsBoolean())
+                throw new IOException("Badge expired or outside validity");
             return new Verified(badge,expires,revision,current,QrCode.encodeBinary(token.getBytes(StandardCharsets.US_ASCII),QrCode.Ecc.MEDIUM));
         }catch(IOException expected){throw expected;}catch(Exception invalid){throw new IOException("Badge signature or format unavailable");}
     }
