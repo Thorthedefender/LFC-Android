@@ -26,6 +26,12 @@ public final class CameraCredential {
         return out;
     }
     public static String decode(byte[] luminance,int width,int height){
+        return decode(luminance,width,height,false);
+    }
+    public static String decodePairing(byte[] luminance,int width,int height){
+        return decode(luminance,width,height,true);
+    }
+    private static String decode(byte[] luminance,int width,int height,boolean pairing){
         dimensions(width,height);
         if(luminance==null||luminance.length!=width*height)throw new IllegalArgumentException("Invalid frame size");
         byte[] current=luminance;int w=width,h=height;
@@ -35,6 +41,10 @@ public final class CameraCredential {
                 try{
                     BinaryBitmap image=new BinaryBitmap(new HybridBinarizer(new PlanarYUVLuminanceSource(current,w,h,0,0,w,h,false)));
                     String result=decoder.decode(image).getText();
+                    if(pairing){
+                        try{PairingEnvelope parsed=PairingEnvelope.parse(result);parsed.discard();return result;}
+                        catch(IllegalArgumentException unsuitable){return null;}
+                    }
                     return result!=null&&result.length()<=2048&&result.matches("LFCB1\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]{86}")?result:null;
                 }catch(ReaderException miss){/* try rotated pixels; no raw data is retained */}
                 finally{decoder.reset();}
