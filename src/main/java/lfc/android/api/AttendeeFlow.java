@@ -32,6 +32,19 @@ public final class AttendeeFlow implements AutoCloseable {
         }
         public boolean paymentRequired(){return "pending".equals(state)&&total>0;}
     }
+    /** Bounded authoritative history, including whether the provider omitted rows. */
+    public static final class History {
+        public final List<Map<?,?>> orders;public final boolean truncated;
+        private History(List<Map<?,?>> orders,boolean truncated){this.orders=orders;this.truncated=truncated;}
+    }
+    public static final class ExistingOrderException extends IOException {
+        private static final long serialVersionUID=1L;
+        public ExistingOrderException(){super("Resolve current owning order history before a new selection");}
+    }
+    public static final class UnresolvedOrderException extends IOException {
+        private static final long serialVersionUID=1L;
+        public UnresolvedOrderException(){super("Reviewed order is not authoritatively final");}
+    }
     private static final class Attempt {
         final String tier,discount,hold=id(),cart=id(),order=id(),payment=id();
         final int count; int stage; Review review;
@@ -82,7 +95,12 @@ public final class AttendeeFlow implements AutoCloseable {
         guard();
         if(count<1||count>10||(discount!=null&&discount.length()>32))throw new IllegalArgumentException("Invalid ticket selection");
         RegistrationTransport.id(tier);
-        if(attempt==null)attempt=new Attempt(tier,count,discount);
+        if(attempt==null){
+            History current=orderHistory();
+            if(current.truncated)throw new ExistingOrderException();
+            for(WalletData.Order row:WalletData.orders(current.orders))if("pending".equals(row.state))throw new ExistingOrderException();
+            guard();attempt=new Attempt(tier,count,discount);
+        }
         if(!attempt.matches(tier,count,discount))throw new IOException("Retry original ticket selection");
         Attempt a=attempt;
         if(a.stage==0){guard();state(client.reserve(a.hold,a.tier,a.count,a.discount),"status","held");a.stage=1;}
@@ -100,12 +118,35 @@ public final class AttendeeFlow implements AutoCloseable {
         if("captured".equals(value)||"pending".equals(value)||"declined".equals(value)||"unavailable".equals(value)||"conflict".equals(value))return (String)value;
         throw new IOException("Unrecognized settlement status; refresh history");
     }
-    public List<Map<?,?>> history()throws IOException{
-        guard();Object orders=client.history().get("orders");
-        if(!(orders instanceof List)||((List<?>)orders).size()>500)throw new IOException("Invalid history response");
-        List<Map<?,?>> safe=new ArrayList<>();for(Object row:(List<?>)orders){if(!(row instanceof Map))throw new IOException("Invalid history row");safe.add((Map<?,?>)row);}
-        return Collections.unmodifiableList(safe);
+    /** A new checkout is never started merely because the client believes payment finished.
+     * Reconcile the exact owning receipt and its monetary state before dropping stable IDs.
+     */
+    public String finishOrder()throws IOException{
+        guard();Attempt a=attempt;
+        if(a==null||a.review==null)throw new UnresolvedOrderException();
+        Map<String,Object> row=client.receipt(a.order);
+        if(!a.order.equals(row.get("order_id"))||!"USD".equals(row.get("currency"))||number(row,"total_minor")!=a.review.total||
+                !(row.get("receipt_available") instanceof Boolean))throw new IOException("Invalid final order receipt");
+        String status=text(row,"status",40),payment=text(row,"payment_status",40);
+        long total=a.review.total,captured=number(row,"captured_minor"),refunded=number(row,"refunded_minor"),net=number(row,"net_paid_minor");
+        if(captured>total||refunded>captured||net!=captured-refunded)throw new IOException("Inconsistent owning payment amounts");
+        boolean confirmed="confirmed".equals(status)&&Boolean.TRUE.equals(row.get("receipt_available"))&&
+                (("not-required".equals(payment)&&total==0&&captured==0&&refunded==0)||
+                ("captured".equals(payment)&&captured==total&&total>0&&refunded==0)||
+                ("refunded".equals(payment)&&captured==total&&refunded>0));
+        boolean closed=("cancelled".equals(status)||"expired".equals(status))&&Boolean.FALSE.equals(row.get("receipt_available"))&&captured==0&&refunded==0&&
+                ("unavailable".equals(payment)||"declined".equals(payment)||"voided".equals(payment));
+        if(!confirmed&&!closed)throw new UnresolvedOrderException();
+        guard();attempt=null;return status;
     }
+    public History orderHistory()throws IOException{
+        guard();Map<String,Object> value=client.history();Object orders=value.get("orders"),limited=value.get("truncated");
+        if(!(orders instanceof List)||((List<?>)orders).size()>100||!(limited instanceof Boolean)||value.size()!=2)throw new IOException("Invalid history response");
+        List<Map<?,?>> safe=new ArrayList<>();for(Object row:(List<?>)orders){if(!(row instanceof Map))throw new IOException("Invalid history row");safe.add((Map<?,?>)row);}
+        WalletData.orders(safe); // validate scoped IDs, amounts, state and duplicate records before display or new order
+        return new History(Collections.unmodifiableList(safe),((Boolean)limited).booleanValue());
+    }
+    public List<Map<?,?>> history()throws IOException{return orderHistory().orders;}
     public Map<String,Object> receipt(String order)throws IOException{guard();return client.receipt(order);}
     public List<Map<?,?>> lines(String order)throws IOException{
         guard();Object rows=client.orderLines(order).get("lines");

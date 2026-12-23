@@ -49,7 +49,7 @@ final class AttendeeWalletView {
     WalletData.Order selected(){Object item=orders.getSelectedItem();return item instanceof WalletData.Order?(WalletData.Order)item:null;}
     WalletData.Slot selectedSlot(){Object item=slots.getSelectedItem();return item instanceof WalletData.Slot?(WalletData.Slot)item:null;}
     String detailsOrder(){WalletData.Order o=selected();return o!=null&&o.id.equals(detailsOrder)?detailsOrder:null;}
-    void showOrders(List<WalletData.Order> rows){items(orders,rows);clearDetails();details.setText(rows.isEmpty()?"No own orders found.":"Select an order to view its receipt.");}
+    void showOrders(List<WalletData.Order> rows,boolean truncated){items(orders,rows);clearDetails();details.setText(rows.isEmpty()?"No own orders found.":truncated?"Limited provider history: more orders exist. Select an available order to view its receipt.":"Select an order to view its receipt.");}
     void showReceipt(String order,String text,List<WalletData.Slot> rows){clearDetails();detailsOrder=order;details.setText(text);items(slots,rows);}
     void clearBadge(){badgeGeneration++;qr.setImageDrawable(null);qr.setVisibility(View.GONE);badgeStatus.setText("");mayOffline=false;}
     void clearDetails(){clearBadge();detailsOrder=null;details.setText("");slots.setAdapter(null);}
