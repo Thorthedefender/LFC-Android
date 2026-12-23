@@ -64,10 +64,15 @@ public final class AccountConnection implements AutoCloseable {
     }
     public static AccountConnection pair(String endpoint,String independentFingerprint,String client,String code,
             LongSupplier wall,LongSupplier tick)throws Exception{
-        if(code==null||!code.matches("[A-Za-z0-9_-]{43}"))throw new IllegalArgumentException("One-time test code required.");
+        if(!pairingCode(client,code))throw new IllegalArgumentException("One-time test code required.");
         AccountConnection connection=new AccountConnection(endpoint,independentFingerprint,client,wall,tick);
         try{connection.exchange(code);return connection;}
         catch(Exception ex){connection.close();throw ex;}
+    }
+    public static boolean pairingCode(String client,String code){
+        if(code==null||!("android-attendee".equals(client)||"android-staff".equals(client)))return false;
+        return code.matches("[A-Za-z0-9_-]{43}")||
+            code.matches("android-attendee".equals(client)?"2[0-9]{8}":"3[0-9]{8}");
     }
     private static String digest(byte[] data)throws Exception{
         byte[] d=MessageDigest.getInstance("SHA-256").digest(data);StringBuilder out=new StringBuilder(64);
