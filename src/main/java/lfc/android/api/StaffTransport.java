@@ -21,6 +21,7 @@ final class StaffTransport {
     private final SSLContext tls;
     private final String scope;
     private final java.util.function.BooleanSupplier valid;
+    private AccountConnection gateway;
     StaffTransport(String origin,String org,String event,String ca)throws Exception{
         this(origin,org,event,ca,false,new java.util.function.BooleanSupplier(){public boolean getAsBoolean(){return true;}});
     }
@@ -41,13 +42,22 @@ final class StaffTransport {
         TrustManagerFactory tm=TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());tm.init(store);
         tls=SSLContext.getInstance("TLS");tls.init(null,tm.getTrustManagers(),null);
     }
+    StaffTransport(AccountConnection connection){
+        if(connection==null||!"android-staff".equals(connection.client()))throw new IllegalArgumentException("Staff gateway required");
+        gateway=connection;origin=null;tls=null;valid=connection::active;
+        scope="/android-staff/v1/orgs/"+RegistrationTransport.id(connection.org())+"/events/"+RegistrationTransport.id(connection.event());
+    }
     Map<String,Object> console(String command,String staff,String reg,Map<String,Object> data)throws IOException{
         if(!command.matches("session-info|shifts|shift-apply|desk|program-admin|vendor-admin|operations-dashboard|task-advance"))throw new IllegalArgumentException("Invalid staff command");
-        return request(scope+"/console/"+command,staff,reg,CanonicalRequest.encode(data,32768));
+        byte[] body=CanonicalRequest.encode(data,32768);
+        if(gateway!=null)return gateway.provider("android-staff",scope+"/console/"+command,body);
+        return request(scope+"/console/"+command,staff,reg,body);
     }
     Map<String,Object> offline(String device,String command,String staff,String reg,Map<String,Object> data)throws IOException{
-        if(!command.matches("enroll|lease|sync|revoke")||reg==null)throw new IllegalArgumentException("Invalid offline command");
-        return request(scope+"/offline-console/"+RegistrationTransport.id(device)+"/"+command,staff,reg,CanonicalRequest.encode(data));
+        if(!command.matches("enroll|lease|sync|revoke")||(gateway==null&&reg==null))throw new IllegalArgumentException("Invalid offline command");
+        byte[] body=CanonicalRequest.encode(data);String path=scope+"/offline-console/"+RegistrationTransport.id(device)+"/"+command;
+        if(gateway!=null)return gateway.provider("android-offline",path,body);
+        return request(path,staff,reg,body);
     }
     @SuppressWarnings("unchecked")
     private Map<String,Object> request(String path,String staff,String reg,byte[] body)throws IOException{

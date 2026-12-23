@@ -70,6 +70,7 @@ public final class AttendeeFlow implements AutoCloseable {
     }
     public static String money(long minor){if(minor<0)throw new IllegalArgumentException("Invalid amount");return String.format(java.util.Locale.ROOT,"USD %d.%02d",minor/100,minor%100);}
     public Account connect(String proof)throws IOException{guard();client.connect(proof);guard();return account();}
+    public Account connectGateway()throws IOException{guard();client.connectGateway();guard();return account();}
     public Account account()throws IOException{
         guard();Object value=client.profile().get("profile");
         if(value==null)return new Account("","",false);

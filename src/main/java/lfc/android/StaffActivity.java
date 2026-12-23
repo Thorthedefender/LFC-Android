@@ -69,15 +69,15 @@ public final class StaffActivity extends Activity {
 
         staffProof=input("Synthetic Staff proof",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD,4096);
         regProof=input("Synthetic Reg staff proof",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD,4096);
-        connect=button("Verify staff session");dashboard=label("",16);refreshShifts=button("Load scoped shifts");shifts=new Spinner(this);
+        connect=button(RuntimeBench.accountSelected()?"Open staff workspace":"Verify staff session");dashboard=label("",16);refreshShifts=button("Load scoped shifts");shifts=new Spinner(this);
         shifts.setSaveEnabled(false);shifts.setContentDescription("Current scoped shifts");shiftApply=button("Review selected shift request");shiftDetails=label("",16);
         credential=input("Signed badge from camera, test scanner or manual input",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD,2048);
         cameraButton=button("Open test camera");
         scan=button("Online check-in");enroll=button("Enroll test device");lease=button("Get new five-minute offline lease");pending=button("Queue offline scan — pending only");
         sync=button("Reconcile pending scans");revoke=button("Revoke this test device");discard=button("Remove settled local queue");queueState=label("",16);
-        status=label("Enter synthetic proofs.",16);status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);exit=button("Sign out and return to public information");
-        loginPanel=panel();loginPanel.addView(label("Separate staff and Reg MFA test proofs. Scans are authoritative only after provider confirmation. No production device enrollment.",16));
-        for(View v:new View[]{staffProof,regProof,connect})loginPanel.addView(v);content.addView(loginPanel);
+        status=label(RuntimeBench.accountSelected()?"Verified account ready. Open the owning staff workspace.":"Enter synthetic proofs.",16);status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);exit=button("Sign out and return to public information");
+        loginPanel=panel();loginPanel.addView(label(RuntimeBench.accountSelected()?"Open your verified account connection. Owning Staff and Reg proofs stay on the connector.":"Separate staff and Reg MFA test proofs. Scans are authoritative only after provider confirmation. No production device enrollment.",16));
+        for(View v:new View[]{staffProof,regProof,connect})loginPanel.addView(v);if(RuntimeBench.accountSelected()){staffProof.setVisibility(View.GONE);regProof.setVisibility(View.GONE);}content.addView(loginPanel);
         content.addView(dashboard);
         workspaceNav=panel();TextView navTitle=label("Staff workspaces",20);if(android.os.Build.VERSION.SDK_INT>=28)navTitle.setAccessibilityHeading(true);workspaceNav.addView(navTitle);
         shiftsTab=button("Shifts");deskTab=button("Registration desk");admissionTab=button("Admission");offlineTab=button("Offline device");
@@ -208,15 +208,15 @@ public final class StaffActivity extends Activity {
     }
     private void connect(){
         final String st=staffProof.getText().toString(),rt=regProof.getText().toString();staffProof.setText("");regProof.setText("");
-        if(st.isEmpty()||rt.isEmpty()){status.setText("Both native test proofs required.");return;}
+        final boolean gateway=RuntimeBench.accountSelected();if(!gateway&&(st.isEmpty()||rt.isEmpty())){status.setText("Both native test proofs required.");return;}
         work(new Task<Connected>(){public Connected run()throws Exception{
             if(desk!=null)desk.close();if(client!=null)client.close();client=RuntimeBench.staff();clock=RuntimeBench.staffClock();
             if(client==null||clock==null)throw new IllegalStateException("Missing fixture");
-            Map<String,Object> profile=client.connect(st,rt);
+            Map<String,Object> profile=gateway?client.connectGateway():client.connect(st,rt);
             BadgeDisplay badgeVerifier=null;
             try{if(RuntimeBench.badgeEnabled())badgeVerifier=RuntimeBench.badge();}catch(Exception unavailable){/* Lookup remains available; reissue needs verifier. */}
             boolean localReady=false;
-            try{device=new StaffDeviceStore(StaffActivity.this,client,RuntimeBench.staffDevice());queue=device.queue.exists()?StaffQueue.reopen(device.queue,client,device.device,clock):null;localReady=true;}
+            try{if(!RuntimeBench.staffOfflineEnabled())throw new IllegalStateException("Offline lane not enrolled.");device=new StaffDeviceStore(StaffActivity.this,client,RuntimeBench.staffDevice());queue=device.queue.exists()?StaffQueue.reopen(device.queue,client,device.device,clock):null;localReady=true;}
             catch(Exception unavailable){device=null;queue=null;}
             try{desk=new StaffDesk(client,profile,badgeVerifier,new java.util.function.BooleanSupplier(){public boolean getAsBoolean(){return active;}},clock,device==null?null:device.desk);}
             catch(Exception invalid){client.close();throw invalid;}

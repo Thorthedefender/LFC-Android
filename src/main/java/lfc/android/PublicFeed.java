@@ -27,6 +27,9 @@ public final class PublicFeed {
         staff=new PublicTransport(scope,"port_staff_public",tls,valid);website=new PublicTransport(scope,"port_website_public",tls,valid);
         org=p.org();event=p.event();
     }
+    public PublicFeed(lfc.android.api.AccountConnection c){
+        org=c.org();event=c.event();staff=new PublicTransport(c,"staff-public");website=new PublicTransport(c,"website-public");
+    }
     private static SSLContext tls(String certificateBase64)throws Exception{
         if(certificateBase64==null||certificateBase64.length()>24000)throw new IllegalArgumentException("Invalid certificate");
         KeyStore ks=KeyStore.getInstance(KeyStore.getDefaultType());ks.load(null,null);

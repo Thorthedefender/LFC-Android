@@ -45,7 +45,7 @@ public final class AttendeeActivity extends Activity {
     private final android.os.Handler expiryWatch=new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable checkExpiry=new Runnable(){public void run(){
         if(!active)return;
-        if(RuntimeBench.hasSelection()&&RuntimeBench.current()==null){leave();finish();return;}
+        if(RuntimeBench.hasSelection()&&!RuntimeBench.selectionActive()){leave();finish();return;}
         expiryWatch.postDelayed(this,1000);
     }};
     private AttendeeWalletView wallet;
@@ -68,14 +68,15 @@ public final class AttendeeActivity extends Activity {
         TextView title=label("Attendee registration — TEST ONLY",22);if(android.os.Build.VERSION.SDK_INT>=28)title.setAccessibilityHeading(true);
         sections=new AttendeeSections(this,content);sections.login.addView(label("Synthetic test proof and test payment only. No card details or real money. Leaving this screen signs out.",16));
         proof=input("Synthetic attendee proof",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD,4096);
-        connect=button("Connect verified test account");account=label("",16);
+        if(RuntimeBench.accountSelected())proof.setVisibility(View.GONE);
+        connect=button(RuntimeBench.accountSelected()?"Open attendee workspace":"Connect verified test account");account=label("",16);
         name=input("Synthetic display name",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_WORDS,100);
         create=button("Create test attendee profile");catalog=button("Load current ticket catalog");
         tiers=new Spinner(this);tiers.setSaveEnabled(false);tiers.setContentDescription("Available ticket tiers");
         quantity=input("Ticket quantity (1–10)",InputType.TYPE_CLASS_NUMBER,2);quantity.setText("1");
         discount=input("Optional test discount",InputType.TYPE_CLASS_TEXT,32);
         prepare=button("Prepare order for review");reviewText=label("",16);pay=button("Confirm synthetic payment");newOrder=button("Verify final order and start another");
-        status=label("Enter a fresh fixture proof.",16);
+        status=label(RuntimeBench.accountSelected()?"Verified account ready. Open the owning registration workspace.":"Enter a fresh fixture proof.",16);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         exit=button("Sign out and return to public information");
         for(View v:new View[]{proof,connect})sections.login.addView(v);
@@ -158,12 +159,12 @@ public final class AttendeeActivity extends Activity {
     }
     private void connect(){
         final String secret=proof.getText().toString();proof.setText("");
-        if(secret.isEmpty()){status.setText("Enter the synthetic test proof.");return;}
+        final boolean gateway=RuntimeBench.accountSelected();if(!gateway&&secret.isEmpty()){status.setText("Enter the synthetic test proof.");return;}
         run(new Task<AttendeeFlow.Account>(){public AttendeeFlow.Account run()throws Exception{
             if(flow!=null)flow.close();closeWallet();
             AttendeeClient client=RuntimeBench.attendee();if(client==null)throw new IllegalStateException("No fixture");
             flow=new AttendeeFlow(client,new BooleanSupplier(){public boolean getAsBoolean(){return active;}});
-            AttendeeFlow.Account result=flow.connect(secret);
+            AttendeeFlow.Account result=gateway?flow.connectGateway():flow.connect(secret);
             if(RuntimeBench.badgeEnabled())try{
                 badgeVerifier=RuntimeBench.badge();
                 if(badgeVerifier!=null)try{
