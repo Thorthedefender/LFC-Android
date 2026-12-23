@@ -10,8 +10,8 @@ public final class WalletData {
     private WalletData(){}
     public static final class Order {
         public final String id,state;public final long total;
-        Order(Map<?,?> row)throws IOException{id=RegistrationTransport.id(text(row,"order_id",36));state=text(row,"state",40);total=amount(row,"total_minor");}
-        @Override public String toString(){return id+" • "+state+" • "+AttendeeFlow.money(total);}
+        Order(Map<?,?> row)throws IOException{id=RegistrationTransport.id(text(row,"order_id",36));state=text(row,"state",40);total=amount(row,"total_minor");if(!("pending".equals(state)||"confirmed".equals(state)||"cancelled".equals(state)||"expired".equals(state)))throw new IOException("Invalid order state");}
+        @Override public String toString(){return state.substring(0,1).toUpperCase(java.util.Locale.ROOT)+state.substring(1)+" • "+AttendeeFlow.money(total)+" • "+id.substring(id.length()-8);}
     }
     public static final class Slot {
         public final String hold;public final int number;
@@ -19,7 +19,7 @@ public final class WalletData {
         @Override public String toString(){return "Ticket "+number+" — "+hold.substring(0,8);}
     }
     public static List<Order> orders(List<Map<?,?>> rows)throws IOException{
-        List<Order> out=new ArrayList<>();if(rows.size()>100)throw new IOException("Too many orders");for(Map<?,?> row:rows)out.add(new Order(row));return out;
+        List<Order> out=new ArrayList<>();java.util.HashSet<String> seen=new java.util.HashSet<>();if(rows.size()>100)throw new IOException("Too many orders");for(Map<?,?> row:rows){Order order=new Order(row);if(!seen.add(order.id))throw new IOException("Duplicate order");out.add(order);}return java.util.Collections.unmodifiableList(out);
     }
     public static List<Slot> slots(List<Map<?,?>> rows)throws IOException{
         if(rows.size()>20)throw new IOException("Invalid ticket rows");

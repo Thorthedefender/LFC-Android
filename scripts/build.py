@@ -47,7 +47,7 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
     verify_update_sources(ROOT)
     verify_bench_source(ROOT)
     out=out.absolute();out.mkdir(parents=True,exist_ok=True)
-    target=out/("lfc-android-0.1.0-dev.19-unsigned.apk" if mode=="apk" else "lfc-android-portable-0.1.0-dev.19.jar")
+    target=out/("lfc-android-0.1.0-dev.20-unsigned.apk" if mode=="apk" else "lfc-android-portable-0.1.0-dev.20.jar")
     if target.exists():raise ValueError("Use empty output directory")
     with tempfile.TemporaryDirectory(prefix="lfc-android-build-") as temp:
         work=Path(temp);upstream=work/"lfc/presentation/PublicView.java";upstream.parent.mkdir(parents=True)
@@ -110,7 +110,7 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
             expression="null" if args is None else "new PublicFeed("+",".join(json.dumps(a) for a in args)+")"
             config.write_text("package lfc.android; final class FixtureFeedConfig { static PublicFeed open() throws Exception { return "+expression+"; } }")
             sources.append(str(config))
-            sources.extend(str(ROOT/"src/main/java/lfc/android"/name) for name in ("AttendeeActivity.java","AttendeeWalletView.java","AndroidBadgeKey.java"))
+            sources.extend(str(ROOT/"src/main/java/lfc/android"/name) for name in ("AttendeeActivity.java","AttendeeSections.java","AttendeeWalletView.java","AndroidBadgeKey.java"))
             attendee_config=work/"FixtureAttendeeConfig.java"
             attendee_args=None;badge_args=None
             if test_attendee is not None:

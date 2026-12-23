@@ -39,6 +39,7 @@ public final class AttendeeApiTest {
             check(flow.account().name.equals("Synthetic Android attendee"));
             List<AttendeeFlow.Tier> tiers=flow.catalog();check(tiers.size()==1);
             String tier=tiers.get(0).id;
+            try{flow.finishOrder();throw new AssertionError("Unreviewed order cleared");}catch(AttendeeFlow.UnresolvedOrderException expected){}
             AttendeeFlow.Review review=flow.prepare(tier,1,null);
             check(review.paymentRequired()&&review.total>0);
             check(review.order.equals(flow.prepare(tier,1,null).order));
@@ -47,6 +48,8 @@ public final class AttendeeApiTest {
             try{flow.confirmPayment(order,false);throw new AssertionError("Unconfirmed payment");}catch(IOException expected){}
             List<Map<?,?>> pending=flow.history();check(pending.size()==1&&"pending".equals(pending.get(0).get("state")));
             check(WalletData.receipt(flow.receipt(order),order).contains("Receipt not yet available"));
+            try{flow.finishOrder();throw new AssertionError("Pending review cleared");}catch(AttendeeFlow.UnresolvedOrderException expected){}
+            check(review.order.equals(flow.prepare(tier,1,null).order));
             check("captured".equals(flow.confirmPayment(order,true)));
             check("captured".equals(flow.confirmPayment(order,true))); // exact idempotent retry
             List<Map<?,?>> orders=flow.history();check(orders.size()==1&&order.equals(orders.get(0).get("order_id")));
@@ -81,6 +84,23 @@ public final class AttendeeApiTest {
                 cache.store(credential);cache.clear();
                 try{cache.offline();throw new AssertionError("Cleared offline cache");}catch(IOException expected){}
             }
+            // Once the owning receipt is final, an intentional new order uses fresh IDs
+            // without losing the prior order, receipt or badge.
+            check("confirmed".equals(flow.finishOrder()));
+            try{flow.confirmPayment(order,true);throw new AssertionError("Prior attempt replayed after settlement reconciliation");}catch(IOException expected){}
+            AttendeeFlow.Review next=flow.prepare(tier,2,null);
+            check(!order.equals(next.order)&&next.total==review.total*2&&next.paymentRequired());
+            check(flow.orderHistory().orders.size()==2&&!flow.orderHistory().truncated);
+            // A new/reopened session with an existing pending owning order cannot
+            // create a third order by dropping the in-memory operation IDs.
+            AttendeeFlow reopened=new AttendeeFlow(second,new BooleanSupplier(){public boolean getAsBoolean(){return true;}});
+            check(reopened.connect(proof).registered);
+            try{reopened.prepare(tier,1,null);throw new AssertionError("Another order started while existing owning order pending");}catch(AttendeeFlow.ExistingOrderException expected){}
+            check(reopened.history().size()==2);
+            reopened.close();
+            check("captured".equals(flow.confirmPayment(next.order,true)));
+            check("confirmed".equals(flow.finishOrder()));
+            check(flow.history().size()==2&&WalletData.receipt(flow.receipt(order),order).contains("Authoritative TEST receipt"));
             open.set(false);
             try{flow.confirmPayment(order,true);throw new AssertionError("Closed screen mutation");}catch(IOException expected){}
             second.connect(other);
@@ -91,6 +111,6 @@ public final class AttendeeApiTest {
             flow.close();check(!client.connected());
             try{client.history();throw new AssertionError("Closed session accepted");}catch(IOException expected){}
         }
-        System.out.println("Actual Android Java attendee TLS, native receipt, signature/expiry/scope, encrypted advisory cache, synthetic checkout, history and cross-user denial passed.");
+        System.out.println("Actual Android Java attendee TLS, native receipt, signature/expiry/scope, encrypted advisory cache, synthetic checkout and same-session second order, pending-reentry denial, exact final receipt reconciliation, history and cross-user denial passed.");
     }
 }

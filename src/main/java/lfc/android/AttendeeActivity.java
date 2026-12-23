@@ -33,13 +33,21 @@ public final class AttendeeActivity extends Activity {
     private boolean busy,connected,registered,selectionLocked,closing,terminal;
     private AttendeeFlow flow;
     private LinearLayout content;
+    private ScrollView scroll;
+    private AttendeeSections sections;
     private EditText proof,name,quantity,discount;
     private Spinner tiers;
     private TextView status,account,reviewText;
-    private Button connect,create,catalog,prepare,pay,exit;
+    private Button connect,create,catalog,prepare,pay,newOrder,exit;
     private AttendeeFlow.Review review;
     private String pendingTier,pendingDiscount; private int pendingQuantity;
     private AlertDialog confirmation;
+    private final android.os.Handler expiryWatch=new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable checkExpiry=new Runnable(){public void run(){
+        if(!active)return;
+        if(RuntimeBench.hasSelection()&&RuntimeBench.current()==null){leave();finish();return;}
+        expiryWatch.postDelayed(this,1000);
+    }};
     private AttendeeWalletView wallet;
     private BadgeDisplay badgeVerifier;
     private BadgeCache badgeCache;
@@ -53,12 +61,12 @@ public final class AttendeeActivity extends Activity {
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE,WindowManager.LayoutParams.FLAG_SECURE);
         if(!RuntimeBench.attendeeEnabled()){finish();return;}
         active=true;
-        ScrollView scroll=new ScrollView(this);
+        scroll=new ScrollView(this);
         content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(16),dp(16),dp(16),dp(16));content.setSaveEnabled(false);
         content.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         TextView title=label("Attendee registration — TEST ONLY",22);if(android.os.Build.VERSION.SDK_INT>=28)title.setAccessibilityHeading(true);
-        content.addView(title);content.addView(label("Synthetic test proof and test payment only. No card details or real money. Leaving this screen signs out.",16));
+        sections=new AttendeeSections(this,content);sections.login.addView(label("Synthetic test proof and test payment only. No card details or real money. Leaving this screen signs out.",16));
         proof=input("Synthetic attendee proof",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD,4096);
         connect=button("Connect verified test account");account=label("",16);
         name=input("Synthetic display name",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_WORDS,100);
@@ -66,24 +74,31 @@ public final class AttendeeActivity extends Activity {
         tiers=new Spinner(this);tiers.setSaveEnabled(false);tiers.setContentDescription("Available ticket tiers");
         quantity=input("Ticket quantity (1–10)",InputType.TYPE_CLASS_NUMBER,2);quantity.setText("1");
         discount=input("Optional test discount",InputType.TYPE_CLASS_TEXT,32);
-        prepare=button("Prepare order for review");reviewText=label("",16);pay=button("Confirm synthetic payment");
+        prepare=button("Prepare order for review");reviewText=label("",16);pay=button("Confirm synthetic payment");newOrder=button("Verify final order and start another");
         status=label("Enter a fresh fixture proof.",16);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         exit=button("Sign out and return to public information");
-        for(View view:new View[]{proof,connect,account,name,create,catalog,tiers,quantity,discount,prepare,reviewText,pay})content.addView(view);
-        wallet=new AttendeeWalletView(this,content);content.addView(status);content.addView(exit);
+        for(View v:new View[]{proof,connect})sections.login.addView(v);
+        for(View v:new View[]{account,name,create})sections.account.addView(v);
+        sections.tickets.addView(label("Select a current ticket tier, then review the exact owning amount before any test payment.",16));
+        for(View v:new View[]{catalog,tiers,quantity,discount,prepare,reviewText,pay,newOrder})sections.tickets.addView(v);
+        wallet=new AttendeeWalletView(this,sections.wallet);content.addView(exit);
+        sections.onSelection(new AttendeeSections.Selection(){public void choose(int section){selectSection(section);}});
         connect.setOnClickListener(new View.OnClickListener(){public void onClick(View v){connect();}});
         create.setOnClickListener(new View.OnClickListener(){public void onClick(View v){register();}});
         catalog.setOnClickListener(new View.OnClickListener(){public void onClick(View v){catalog();}});
         prepare.setOnClickListener(new View.OnClickListener(){public void onClick(View v){prepare();}});
         pay.setOnClickListener(new View.OnClickListener(){public void onClick(View v){promptPayment();}});
+        newOrder.setOnClickListener(new View.OnClickListener(){public void onClick(View v){finishOrder();}});
         wallet.history.setOnClickListener(new View.OnClickListener(){public void onClick(View v){history();}});
         wallet.receipt.setOnClickListener(new View.OnClickListener(){public void onClick(View v){receipt();}});
         wallet.badge.setOnClickListener(new View.OnClickListener(){public void onClick(View v){badge(false);}});
         wallet.offline.setOnClickListener(new View.OnClickListener(){public void onClick(View v){badge(true);}});
         wallet.observeSelection(new Runnable(){public void run(){controls();}});
         exit.setOnClickListener(new View.OnClickListener(){public void onClick(View v){leave();finish();}});
-        scroll.addView(content);setContentView(scroll);controls();
+        LinearLayout page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout header=new LinearLayout(this);header.setOrientation(LinearLayout.VERTICAL);header.setPadding(dp(16),dp(12),dp(16),dp(8));header.addView(title);header.addView(status);
+        page.addView(header);scroll.addView(content);page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));setContentView(page);controls();expiryWatch.postDelayed(checkExpiry,1000);
     }
     private int dp(int n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
     private TextView label(String text,int size){TextView v=new TextView(this);v.setText(text);v.setTextSize(size);v.setSaveEnabled(false);return v;}
@@ -93,6 +108,11 @@ public final class AttendeeActivity extends Activity {
         v.setHint(hint);v.setInputType(type);v.setSingleLine(true);v.setFilters(new InputFilter[]{new InputFilter.LengthFilter(limit)});
         v.setSaveEnabled(false);v.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);v.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);return v;
     }
+    private void selectSection(int target){
+        if(!active||busy||!connected||(target!=AttendeeSections.ACCOUNT&&!registered))return;
+        if(sections.current()==AttendeeSections.WALLET&&target!=AttendeeSections.WALLET)wallet.clearBadge();
+        sections.select(target);scroll.scrollTo(0,0);controls();
+    }
     private void controls(){
         boolean idle=active&&!busy;
         connect.setEnabled(idle&&!connected);proof.setEnabled(idle&&!connected);
@@ -100,7 +120,11 @@ public final class AttendeeActivity extends Activity {
         catalog.setEnabled(idle&&registered&&!selectionLocked);tiers.setEnabled(idle&&registered&&!selectionLocked);
         quantity.setEnabled(idle&&registered&&!selectionLocked);discount.setEnabled(idle&&registered&&!selectionLocked);
         prepare.setEnabled(idle&&registered&&!terminal&&review==null&&(selectionLocked||tiers.getSelectedItem()!=null));
-        pay.setEnabled(idle&&review!=null&&review.paymentRequired());if(wallet!=null)wallet.controls(idle,connected,badgeAvailable);
+        pay.setEnabled(idle&&!terminal&&review!=null&&review.paymentRequired());
+        newOrder.setEnabled(idle&&review!=null);newOrder.setVisibility(review!=null?View.VISIBLE:View.GONE);
+        pay.setVisibility(review!=null&&review.paymentRequired()&&!terminal?View.VISIBLE:View.GONE);
+        if(wallet!=null)wallet.controls(idle,connected,badgeAvailable);
+        sections.apply(connected,registered,idle);
     }
     private interface Task<T>{T run()throws Exception;}
     private interface Done<T>{void accept(T result);}
@@ -108,21 +132,29 @@ public final class AttendeeActivity extends Activity {
         if(busy||!active)return;
         busy=true;status.setText("Connecting to the verified test provider…");controls();
         worker.execute(new Runnable(){public void run(){
-            T value=null;boolean success=false;
-            try{if(active){value=task.run();success=true;}}catch(Exception ignored){}
-            final boolean ok=success;final T result=value;
+            T value=null;boolean success=false;int reason=0;
+            try{if(active){value=task.run();success=true;}}
+            catch(AttendeeFlow.ExistingOrderException unresolved){reason=1;}
+            catch(AttendeeFlow.UnresolvedOrderException unresolved){reason=2;}
+            catch(Exception ignored){}
+            final boolean ok=success;final T result=value;final int failure=reason;
             runOnUiThread(new Runnable(){public void run(){
                 if(!active||isDestroyed())return;
                 busy=false;
-                if(ok){try{done.accept(result);status.setText("Operation finished. Review displayed status.");}
+                if(ok){try{status.setText("Operation finished. Review displayed status.");done.accept(result);}
                     catch(RuntimeException invalid){status.setText("Unexpected result; sign out and reconnect.");}}
-                else status.setText("Request unavailable or denied. Retry the same operation, or sign out. Check order history before starting a new order.");
+                else if(failure==1){selectionLocked=false;pendingTier=null;pendingDiscount=null;status.setText("An existing pending order or limited owning history prevents a new checkout. Open Wallet and inspect your orders; resolve pending items with the registration desk.");}
+                else if(failure==2)status.setText("The current order is not authoritatively final. Review the exact current order in Wallet before trying again. No new checkout started.");
+                else status.setText("Request unavailable or denied. Retry only the same operation, or sign out and inspect your order history.");
                 controls();
             }});
         }});
     }
     private void renderAccount(AttendeeFlow.Account a){
-        connected=true;registered=a.registered;account.setText(a.registered?"Signed in as: "+a.name+"\nRegistration reference: "+a.attendeeId+"\nShow this reference to authorized registration desk staff.":"Verified test account; create an attendee profile.");if(registered)name.setText("");
+        connected=true;registered=a.registered;account.setText(a.registered?"Signed in as: "+a.name+"\nRegistration reference: "+a.attendeeId+"\nShow this reference to authorized registration desk staff.":"Verified test account; create an attendee profile.");
+        name.setVisibility(registered?View.GONE:View.VISIBLE);create.setVisibility(registered?View.GONE:View.VISIBLE);
+        if(registered){name.setText("");status.setText("Account verified. Choose Tickets or Wallet.");}
+        else status.setText("Create your synthetic attendee profile to continue.");
     }
     private void connect(){
         final String secret=proof.getText().toString();proof.setText("");
@@ -171,7 +203,7 @@ public final class AttendeeActivity extends Activity {
             }});
     }
     private void promptPayment(){
-        if(!active||busy||review==null||!review.paymentRequired())return;
+        if(!active||busy||terminal||review==null||!review.paymentRequired())return;
         final AttendeeFlow.Review shown=review;
         confirmation=new AlertDialog.Builder(this).setTitle("Confirm TEST payment")
             .setMessage("Simulate "+AttendeeFlow.money(shown.total)+" for order "+shown.order+"? No funds or card data.")
@@ -181,17 +213,27 @@ public final class AttendeeActivity extends Activity {
                     run(new Task<String>(){public String run()throws Exception{return flow.confirmPayment(shown.order,true);}},
                         new Done<String>(){public void accept(String result){
                             reviewText.setText("Order "+shown.order+"\nSynthetic settlement: "+result+"\nRefresh history to verify authoritative status.");
-                            if(!"pending".equals(result)){review=null;terminal=true;}
+                            if("captured".equals(result)){terminal=true;status.setText("Test payment captured. View Wallet, or verify the final receipt before starting another order.");}
+                            else {pay.setText("Retry exact synthetic payment");status.setText("Payment not confirmed. Inspect Wallet or retry only this exact reviewed operation.");}
                         }});
                 }}).create();
         confirmation.show();
+    }
+    private void finishOrder(){
+        if(!active||busy||review==null)return;
+        run(new Task<String>(){public String run()throws Exception{return flow.finishOrder();}},new Done<String>(){public void accept(String finalState){
+            review=null;terminal=false;selectionLocked=false;pendingTier=null;pendingDiscount=null;pendingQuantity=0;
+            quantity.setText("1");discount.setText("");tiers.setAdapter(null);pay.setText("Confirm synthetic payment");
+            reviewText.setText("Previous order is "+finalState+". Load the current catalog for a new selection.");
+            status.setText("Owning receipt verified; new checkout is now available. Previous orders remain in Wallet.");
+        }});
     }
     private void clearCache(){if(badgeCache!=null)badgeCache.clear();cachedOrder=null;cachedHold=null;cachedSlot=0;}
     private void closeWallet(){clearCache();if(badgeCache!=null)badgeCache.close();badgeCache=null;if(cacheKey!=null)cacheKey.close();cacheKey=null;badgeVerifier=null;}
     private void history(){
         wallet.clearDetails();
-        run(new Task<List<WalletData.Order>>(){public List<WalletData.Order> run()throws Exception{clearCache();return WalletData.orders(flow.history());}},
-            new Done<List<WalletData.Order>>(){public void accept(List<WalletData.Order> rows){wallet.showOrders(rows);}});
+        run(new Task<AttendeeFlow.History>(){public AttendeeFlow.History run()throws Exception{clearCache();return flow.orderHistory();}},
+            new Done<AttendeeFlow.History>(){public void accept(AttendeeFlow.History history){try{wallet.showOrders(WalletData.orders(history.orders),history.truncated);}catch(java.io.IOException invalid){throw new IllegalStateException("Invalid history",invalid);}}});
     }
     private static final class ReceiptResult{
         final String order,receipt;final List<WalletData.Slot> slots;
@@ -228,7 +270,7 @@ public final class AttendeeActivity extends Activity {
         }},new Done<BadgeResult>(){public void accept(BadgeResult result){wallet.render(result.verified,result.cached,result.cacheAvailable,result.displayMillis,new Runnable(){public void run(){controls();}});}});
     }
     private void leave(){
-        if(closing)return;closing=true;active=false;
+        if(closing)return;closing=true;active=false;expiryWatch.removeCallbacks(checkExpiry);
         if(confirmation!=null)confirmation.dismiss();
         if(content!=null)content.removeAllViews();
         if(proof!=null)proof.setText("");if(name!=null)name.setText("");if(wallet!=null)wallet.clearDetails();
