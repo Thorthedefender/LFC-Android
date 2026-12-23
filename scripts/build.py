@@ -47,7 +47,7 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
     verify_update_sources(ROOT)
     verify_bench_source(ROOT)
     out=out.absolute();out.mkdir(parents=True,exist_ok=True)
-    target=out/("lfc-android-0.1.0-dev.18-unsigned.apk" if mode=="apk" else "lfc-android-portable-0.1.0-dev.18.jar")
+    target=out/("lfc-android-0.1.0-dev.19-unsigned.apk" if mode=="apk" else "lfc-android-portable-0.1.0-dev.19.jar")
     if target.exists():raise ValueError("Use empty output directory")
     with tempfile.TemporaryDirectory(prefix="lfc-android-build-") as temp:
         work=Path(temp);upstream=work/"lfc/presentation/PublicView.java";upstream.parent.mkdir(parents=True)
@@ -141,7 +141,7 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
                     "new java.util.function.LongSupplier(){public long getAsLong(){return base+(android.os.SystemClock.elapsedRealtime()-start)/1000L;}});")
             attendee_config.write_text("package lfc.android; final class FixtureAttendeeConfig { static boolean enabled(){return "+str(attendee_args is not None).lower()+";} static boolean badgeEnabled(){return "+str(badge_args is not None).lower()+";} static lfc.android.api.AttendeeClient open() throws Exception {return "+attendee_expression+";} static lfc.android.api.BadgeDisplay badge() throws Exception {"+badge_expression+"} }")
             sources.append(str(attendee_config))
-            sources.extend(str(ROOT/"src/main/java/lfc/android"/name) for name in ("StaffActivity.java","StaffDeviceStore.java","StaffCamera.java","StaffDeskView.java","StaffOperationsView.java"))
+            sources.extend(str(ROOT/"src/main/java/lfc/android"/name) for name in ("StaffActivity.java","StaffDeviceStore.java","StaffCamera.java","StaffDeskView.java","StaffOperationsView.java","StaffWorkboardView.java"))
             native_staff_config=work/"FixtureStaffConfig.java"
             staff_args=None
             if test_staff is not None:

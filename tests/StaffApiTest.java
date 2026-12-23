@@ -2,6 +2,7 @@ package lfc.android;
 
 import lfc.android.api.StaffClient;
 import lfc.android.api.StaffOperations;
+import lfc.android.api.Workboard;
 import lfc.android.api.StaffDesk;
 import lfc.android.api.StaffDeskStore;
 import lfc.android.api.BadgeDisplay;
@@ -68,10 +69,26 @@ public final class StaffApiTest {
             check(StaffOperations.names(program).get(program.items.get(0).application).equals("Synthetic panel"));
             StaffOperations.Vendors vendors=client.vendors();check(vendors.applications.size()==1&&!vendors.limited);
             check("Synthetic artist".equals(vendors.applications.get(0).name)&&"published".equals(vendors.applications.get(0).allocation)&&vendors.applications.get(0).feeMinor==0);
+            Workboard.View board=client.workboard();check(board.tasks.size()==2&&board.announcements.size()==1&&board.inventory.size()==1&&!board.limited);
+            Workboard.Task own=null,otherTask=null;
+            for(Workboard.Task task:board.tasks){if(task.title.equals("Synthetic assigned task"))own=task;else if(task.title.equals("Synthetic other task"))otherTask=task;}
+            check(own!=null&&otherTask!=null&&board.inventory.get(0).available==2);
             client.connect(read(args[15]),reg);
+            Workboard.View scoped=client.workboard();check(scoped.tasks.size()==1&&scoped.tasks.get(0).id.equals(own.id)&&scoped.inventory.isEmpty());
+            try{client.advanceTask(otherTask,"in-progress",false);throw new AssertionError("Wrong assignee accepted");}catch(IOException expected){}
+            try{client.advanceTask(own,"cancelled",true);throw new AssertionError("Ungrant manager cancellation accepted");}catch(IOException expected){}
+            check("in-progress".equals(client.advanceTask(own,"in-progress",false)));
+            try{client.advanceTask(own,"in-progress",false);throw new AssertionError("Stale task revision accepted");}catch(IOException expected){}
+            Workboard.Task started=client.workboard().tasks.get(0);check(started.revision==own.revision+1);
+            check("completed".equals(client.advanceTask(started,"completed",false)));
+
             try{client.program();throw new AssertionError("Ungrant program accepted");}catch(IOException expected){}
             try{client.vendors();throw new AssertionError("Ungrant vendor accepted");}catch(IOException expected){}
             client.connect(staff,reg);
+            check("cancelled".equals(client.advanceTask(otherTask,"cancelled",true)));
+            for(String malformedBoard:new String[]{"{}","{\"event_id\":\"bad\",\"tasks\":[],\"announcements\":[],\"inventory\":[],\"truncated\":false}"}){
+                try{Workboard.parse(lfc.android.api.Json.parse(malformedBoard.getBytes(java.nio.charset.StandardCharsets.UTF_8)),args[3]);throw new AssertionError("Invalid workboard accepted");}catch(IOException expected){}
+            }
             for(String malformed:new String[]{"{}","{\"applications\":[],\"truncated\":1}","{\"applications\":[{}],\"truncated\":false}"}){
                 try{StaffOperations.vendors(lfc.android.api.Json.parse(malformed.getBytes(java.nio.charset.StandardCharsets.UTF_8)));throw new AssertionError("Invalid vendor projection accepted");}catch(IOException expected){}
             }
