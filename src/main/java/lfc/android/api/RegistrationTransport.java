@@ -21,6 +21,7 @@ final class RegistrationTransport {
     private final SSLContext tls;
     private final String base,publicPath;
     private final java.util.function.BooleanSupplier valid;
+    private AccountConnection gateway;
     RegistrationTransport(String origin,String org,String event,String ca)throws Exception{
         this(origin,org,event,ca,false,new java.util.function.BooleanSupplier(){public boolean getAsBoolean(){return true;}});
     }
@@ -43,6 +44,12 @@ final class RegistrationTransport {
         String scope="/v1/orgs/"+org+"/events/"+event;
         base="/android-attendee"+scope+"/registration/";publicPath="/public"+scope+"/catalog";
     }
+    RegistrationTransport(AccountConnection connection){
+        if(connection==null||!"android-attendee".equals(connection.client()))throw new IllegalArgumentException("Attendee gateway required");
+        this.gateway=connection;this.origin=null;this.tls=null;this.valid=connection::active;
+        String scope="/v1/orgs/"+id(connection.org())+"/events/"+id(connection.event());
+        base="/android-attendee"+scope+"/registration/";publicPath="/public"+scope+"/catalog";
+    }
     static String id(String value){
         if(value==null||!value.matches("[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}"))throw new IllegalArgumentException("Invalid identifier");
         return value;
@@ -51,10 +58,11 @@ final class RegistrationTransport {
         if(value==null||!value.matches("[!-~]{1,4096}"))throw new IllegalArgumentException("Invalid synthetic proof");
         return value;
     }
-    Map<String,Object> catalog() throws IOException{return request(publicPath,null,null);}
+    Map<String,Object> catalog() throws IOException{return gateway!=null?gateway.provider("android-attendee",publicPath,null):request(publicPath,null,null);}
     Map<String,Object> post(String action,String proof,Map<String,Object> data)throws IOException{
         if(!action.matches("[a-z-]{1,40}"))throw new IllegalArgumentException("Invalid command");
-        return request(base+action,proof(proof),CanonicalRequest.encode(data));
+        byte[] raw=CanonicalRequest.encode(data);if(gateway!=null)return gateway.provider("android-attendee",base+action,raw);
+        return request(base+action,proof(proof),raw);
     }
     @SuppressWarnings("unchecked")
     private Map<String,Object> request(String path,String token,byte[] body)throws IOException{

@@ -72,8 +72,9 @@ public final class MainActivity extends Activity {
         content.addView(heading);content.addView(navigation);content.addView(description);content.addView(optionalNews);content.addView(markRead);content.addView(gallery);content.addView(status);
         TextView connectionHeading=label(20);connectionHeading.setText("Your convention workspace");if(android.os.Build.VERSION.SDK_INT>=28)connectionHeading.setAccessibilityHeading(true);
         connectionStatus=label(16);connectionStatus.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        profileButton=button("Import private test bench profile");profileButton.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){BenchProfilePicker.open(MainActivity.this);}});
-        clearProfile=button("Disconnect imported profile");clearProfile.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){RuntimeBench.clear();refreshConnection();render();}});
+        Button accountConnect=button("Connect to LFC server");accountConnect.setOnClickListener(v->AccountSetup.open(MainActivity.this,()->{refreshConnection();render();}));
+        profileButton=button("Import private test bench profile");profileButton.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){AccountSetup.cancel();BenchProfilePicker.open(MainActivity.this);}});
+        clearProfile=button("Disconnect test connection");clearProfile.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){AccountSetup.cancel();RuntimeBench.clear();refreshConnection();render();}});
         attendeeButton=button("Attendee • Registration, tickets & badge wallet");
         attendeeButton.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){if(RuntimeBench.attendeeEnabled())startActivity(new android.content.Intent(MainActivity.this,AttendeeActivity.class));else showDisconnected();}});
         staffButton=button("Staff • Operations, shifts & admission");
@@ -84,7 +85,7 @@ public final class MainActivity extends Activity {
             if(checkSelfPermission(android.Manifest.permission.CAMERA)==android.content.pm.PackageManager.PERMISSION_GRANTED)openStaffCamera();
             else requestPermissions(new String[]{android.Manifest.permission.CAMERA},STAFF_CAMERA);
         }});
-        content.addView(connectionHeading);content.addView(connectionStatus);content.addView(profileButton);content.addView(clearProfile);
+        content.addView(connectionHeading);content.addView(connectionStatus);content.addView(accountConnect);content.addView(profileButton);content.addView(clearProfile);
         content.addView(attendeeButton);content.addView(staffButton);content.addView(cameraButton);
         refreshConnection();
         updateButton=button("Check signed app update offer");
@@ -134,14 +135,14 @@ public final class MainActivity extends Activity {
 
     private void showDisconnected(){
         new android.app.AlertDialog.Builder(this).setTitle("Connect test bench first")
-            .setMessage("This workspace is disconnected. Import the public signed profile from your running LFC test bench. Do not enter real account or payment details.")
-            .setNegativeButton("Cancel",null).setPositiveButton("Import profile",new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){BenchProfilePicker.open(MainActivity.this);}}).show();
+            .setMessage("This workspace is disconnected. Connect using your approved test account code or import the public legacy signed test profile. Do not enter real account or payment details.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Connect to LFC",new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){AccountSetup.open(MainActivity.this,()->{refreshConnection();render();});}}).show();
     }
     private void refreshConnection(){
         if(connectionStatus==null)return;
         lfc.android.api.BenchSession active=RuntimeBench.current();
-        connectionStatus.setText(active!=null?"Verified test profile: "+active.profile().host()+" • expires "+new java.util.Date(active.profile().expiresEpoch()*1000L):
-            RuntimeBench.staffEnabled()||RuntimeBench.attendeeEnabled()?"Explicit local fixture configured.":"Disconnected • Public preview available. Import a test profile for attendee/staff operations.");
+        connectionStatus.setText(RuntimeBench.accountSelected()?(RuntimeBench.selectionActive()?"Verified one-address "+RuntimeBench.accountRole()+" account connection.":"Account connection expired."):(active!=null?"Verified test profile: "+active.profile().host()+" • expires "+new java.util.Date(active.profile().expiresEpoch()*1000L):
+            RuntimeBench.staffEnabled()||RuntimeBench.attendeeEnabled()?"Explicit local fixture configured.":"Disconnected • Public preview available. Connect to the LFC test server or import a legacy profile."));
         clearProfile.setEnabled(RuntimeBench.hasSelection());
         if(updateResult!=null){++updateGeneration;if(updatePending!=null)updatePending.cancel(true);updateResult.setText(RuntimeBench.updateDescription());
             updateButton.setEnabled(true);stageButton.setEnabled(true);}

@@ -47,7 +47,7 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
     verify_update_sources(ROOT)
     verify_bench_source(ROOT)
     out=out.absolute();out.mkdir(parents=True,exist_ok=True)
-    target=out/("lfc-android-0.1.0-dev.21-unsigned.apk" if mode=="apk" else "lfc-android-portable-0.1.0-dev.21.jar")
+    target=out/("lfc-android-0.1.0-dev.22-unsigned.apk" if mode=="apk" else "lfc-android-portable-0.1.0-dev.22.jar")
     if target.exists():raise ValueError("Use empty output directory")
     with tempfile.TemporaryDirectory(prefix="lfc-android-build-") as temp:
         work=Path(temp);upstream=work/"lfc/presentation/PublicView.java";upstream.parent.mkdir(parents=True)
@@ -91,9 +91,9 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
                     p=tools/(name+suffix)
                     if p.is_file():return str(p)
                 raise ValueError("Required Android SDK build tool unavailable: "+name)
-            if not android_jar.is_file():raise ValueError("Android API 35 platform unavailable")
-            subprocess.run([*java_compiler(),"-source","8","-target","8","-bootclasspath",str(android_jar),"-d",str(classes),*(str(p) for p in qrfiles)],check=True,timeout=120)
-            sources.extend(str(ROOT/"src/main/java/lfc/android"/name) for name in ("MainActivity.java","RuntimeBench.java","BenchProfilePicker.java"))
+            if not android_jar.is_file() or not (tools/"core-lambda-stubs.jar").is_file():raise ValueError("Exact Android API 35 and lambda stub unavailable")
+            subprocess.run([*java_compiler(),"-source","8","-target","8","-bootclasspath",os.pathsep.join((str(tools/"core-lambda-stubs.jar"),str(android_jar))),"-d",str(classes),*(str(p) for p in qrfiles)],check=True,timeout=120)
+            sources.extend(str(ROOT/"src/main/java/lfc/android"/name) for name in ("MainActivity.java","RuntimeBench.java","BenchProfilePicker.java","AccountSetup.java"))
             update_config=work/"FixtureUpdateConfig.java";update_config.write_text(java_source(test_update,"lfc.android","attendee-staff-android"));sources.append(str(update_config))
             config=work/"FixtureFeedConfig.java"
             args=None
@@ -161,7 +161,7 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
                 "final long base="+str(epoch)+"L+delta/1000L;final long start=android.os.SystemClock.elapsedRealtime();return new java.util.function.LongSupplier(){public long getAsLong(){return base+(android.os.SystemClock.elapsedRealtime()-start)/1000L;}};")
             native_staff_config.write_text("package lfc.android; final class FixtureStaffConfig {static boolean enabled(){return "+str(staff_args is not None).lower()+";} static lfc.android.api.StaffClient open() throws Exception {return "+staff_expr+";} static java.util.function.LongSupplier clock(){"+staff_clock+"} }")
             sources.append(str(native_staff_config))
-            subprocess.run([*java_compiler(),"-source","8","-target","8","-bootclasspath",str(android_jar),"-cp",str(classes),"-d",str(classes),*sources],check=True,timeout=120)
+            subprocess.run([*java_compiler(),"-source","8","-target","8","-bootclasspath",os.pathsep.join((str(tools/"core-lambda-stubs.jar"),str(android_jar))),"-cp",str(classes),"-d",str(classes),*sources],check=True,timeout=120)
             compiled=work/"classes.jar";jar_classes(classes,compiled)
             dex=work/"dex";dex.mkdir()
             subprocess.run([tool("d8"),"--min-api","26","--lib",str(android_jar),"--output",str(dex),str(compiled)],check=True,timeout=120)

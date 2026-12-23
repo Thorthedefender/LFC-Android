@@ -12,6 +12,8 @@ public final class PublicTransport {
     private final URI origin;
     private final SSLContext context;
     private final java.util.function.BooleanSupplier valid;
+    private AccountConnection gateway;
+    private String lane;
 
     public PublicTransport(String value,SSLContext context){this(value,context,false,new java.util.function.BooleanSupplier(){public boolean getAsBoolean(){return true;}});}
     public PublicTransport(BenchSession scope,String port,SSLContext context,java.util.function.BooleanSupplier valid)throws Exception{
@@ -25,6 +27,11 @@ public final class PublicTransport {
         this.context=context;this.valid=valid;
     }
 
+    public PublicTransport(AccountConnection connection,String lane){
+        if(connection==null||!("staff-public".equals(lane)||"website-public".equals(lane))||!connection.lane(lane))
+            throw new IllegalArgumentException("Public gateway lane unavailable.");
+        this.gateway=connection;this.lane=lane;this.origin=null;this.context=null;this.valid=connection::active;
+    }
     public Object get(String path) throws IOException {return Json.parse(getBytes(path));}
 
     public byte[] getBytes(String path) throws IOException {
@@ -42,6 +49,7 @@ public final class PublicTransport {
     }
     private byte[] bytes(String path,String type,int max) throws IOException {
         if(!valid.getAsBoolean())throw new IOException("Bench profile expired");
+        if(gateway!=null)return gateway.publicBytes(lane,path,type,max);
         HttpsURLConnection conn=(HttpsURLConnection)origin.resolve(path).toURL().openConnection(java.net.Proxy.NO_PROXY);
         conn.setSSLSocketFactory(context.getSocketFactory());
         // Keep default strict HTTPS hostname verification.

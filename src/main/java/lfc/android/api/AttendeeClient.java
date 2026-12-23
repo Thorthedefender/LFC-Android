@@ -9,12 +9,16 @@ import java.util.Map;
 public final class AttendeeClient implements AutoCloseable {
     private final RegistrationTransport transport;
     private String proof,session;
+    private AccountConnection gateway;
     public AttendeeClient(String origin,String org,String event,String ca)throws Exception{
         transport=new RegistrationTransport(origin,org,event,ca);
     }
     public AttendeeClient(BenchSession scope,java.util.function.BooleanSupplier valid)throws Exception{
         lfc.bench.BenchProfile p=scope.profile();
         transport=new RegistrationTransport(p.origin("port_attendee"),p.org(),p.event(),p.certificateBase64(),true,valid);
+    }
+    public AttendeeClient(AccountConnection connection){
+        gateway=connection;transport=new RegistrationTransport(connection);
     }
     private static Map<String,Object> fields(Object... pairs){
         Map<String,Object> out=new LinkedHashMap<>();
@@ -26,10 +30,17 @@ public final class AttendeeClient implements AutoCloseable {
         Map<String,Object> body=fields(pairs);body.put("session",session);
         return transport.post(operation,proof,body);
     }
-    public synchronized boolean connected(){return session!=null&&proof!=null;}
+    public synchronized boolean connected(){return session!=null&&(gateway!=null?gateway.active():proof!=null);}
     public synchronized void connect(String syntheticProof)throws IOException{
+        if(gateway!=null)throw new IOException("Use the already verified account connection.");
         logout();
-        String p=RegistrationTransport.proof(syntheticProof);
+        establish(RegistrationTransport.proof(syntheticProof));
+    }
+    public synchronized void connectGateway()throws IOException{
+        if(gateway==null||!gateway.active()||session!=null)throw new IOException("Fresh verified account connection required.");
+        establish(null);
+    }
+    private void establish(String p)throws IOException{
         if(!"verified".equals(transport.post("onboard",p,Collections.<String,Object>emptyMap()).get("state")))throw new IOException("Verification failed");
         Map<String,Object> result=transport.post("session-open",p,Collections.<String,Object>emptyMap());
         Object secret=result.get("session"),expiry=result.get("expires_at_epoch");
@@ -65,6 +76,7 @@ public final class AttendeeClient implements AutoCloseable {
         return (String)result;
     }
     public synchronized void finishRecovery(String challenge,String independentlyVerifiedProof)throws IOException{
+        if(gateway!=null)throw new IOException("Reconnect through local account recovery; no provider proof entry.");
         if(challenge==null||!challenge.matches("[A-Za-z0-9_-]{43}"))throw new IllegalArgumentException("Invalid recovery challenge");
         String next=RegistrationTransport.proof(independentlyVerifiedProof);
         if(!"recovered".equals(transport.post("recovery-complete",next,fields("challenge",challenge)).get("state")))throw new IOException("Recovery denied");
@@ -74,7 +86,7 @@ public final class AttendeeClient implements AutoCloseable {
     /** Clear local credentials even if TLS logout is unavailable; server expiry remains bounded. */
     public synchronized void logout(){
         try{if(connected())call("session-close");}catch(IOException ignored){}
-        finally{proof=null;session=null;}
+        finally{proof=null;session=null;if(gateway!=null)gateway.close();}
     }
     @Override public void close(){logout();}
 }

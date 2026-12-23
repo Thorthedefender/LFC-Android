@@ -11,6 +11,7 @@ public final class StaffClient implements AutoCloseable {
     private final StaffTransport console,offline;
     private final String org,event;
     private String staff,reg,actor;
+    private AccountConnection gateway;
     public StaffClient(String consoleOrigin,String offlineOrigin,String org,String event,String ca)throws Exception{
         this.org=RegistrationTransport.id(org);this.event=RegistrationTransport.id(event);
         console=new StaffTransport(consoleOrigin,org,event,ca);offline=new StaffTransport(offlineOrigin,org,event,ca);
@@ -20,18 +21,30 @@ public final class StaffClient implements AutoCloseable {
         console=new StaffTransport(p.origin("port_console"),org,event,p.certificateBase64(),true,valid);
         offline=new StaffTransport(p.origin("port_offline"),org,event,p.certificateBase64(),true,valid);
     }
+    public StaffClient(AccountConnection connection){
+        gateway=connection;org=connection.org();event=connection.event();
+        console=new StaffTransport(connection);offline=new StaffTransport(connection);
+    }
     private static Map<String,Object> fields(Object... pairs){
         Map<String,Object> m=new LinkedHashMap<>();for(int i=0;i<pairs.length;i+=2)m.put((String)pairs[i],pairs[i+1]);return m;
     }
-    public synchronized boolean connected(){return actor!=null&&staff!=null&&reg!=null;}
+    public synchronized boolean connected(){return actor!=null&&(gateway!=null?gateway.active():staff!=null&&reg!=null);}
     public synchronized String actor(){if(!connected())throw new IllegalStateException("Staff not verified");return actor;}
     public String org(){return org;}public String event(){return event;}
     public synchronized Map<String,Object> connect(String staffProof,String regProof)throws IOException{
-        close();String st=RegistrationTransport.proof(staffProof),rt=RegistrationTransport.proof(regProof);
+        if(gateway!=null)throw new IOException("Use the verified account connection.");
+        close();return establish(RegistrationTransport.proof(staffProof),RegistrationTransport.proof(regProof));
+    }
+    public synchronized Map<String,Object> connectGateway()throws IOException{
+        if(gateway==null||!gateway.active()||actor!=null)throw new IOException("Fresh verified staff connection required.");
+        return establish(null,null);
+    }
+    private Map<String,Object> establish(String st,String rt)throws IOException{
         Map<String,Object> response=console.console("session-info",st,null,Collections.<String,Object>emptyMap());
         if(!Boolean.TRUE.equals(response.get("staff_mfa"))||!org.equals(response.get("org_id"))||!event.equals(response.get("event_id"))||
             !(response.get("scope_hints") instanceof List)||!(response.get("actor_id") instanceof String))throw new IOException("Staff proof/scope unavailable");
         String who=RegistrationTransport.id((String)response.get("actor_id"));
+        if(gateway!=null&&!who.equals(gateway.actor()))throw new IOException("Owning staff actor mismatch.");
         staff=st;reg=rt;actor=who;return response;
     }
     private void guard()throws IOException{if(!connected())throw new IOException("Connect with verified native staff proof");}
@@ -72,5 +85,5 @@ public final class StaffClient implements AutoCloseable {
         guard();return offline.offline(device,"sync",staff,reg,fields("lease",lease,"operation",operation));
     }
     public synchronized Map<String,Object> revoke(String device)throws IOException{guard();return offline.offline(device,"revoke",staff,reg,Collections.<String,Object>emptyMap());}
-    @Override public synchronized void close(){staff=null;reg=null;actor=null;}
+    @Override public synchronized void close(){staff=null;reg=null;actor=null;if(gateway!=null)gateway.close();}
 }
