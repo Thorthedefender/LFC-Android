@@ -1,8 +1,8 @@
 {
   "provider": "LFC-Foundation",
-  "provider_version": "0.1.0-dev.55",
-  "provider_commit": "d8ec4f33b3a509ba639722ed7bef63c993f524b7",
-  "provider_sha256": "35ef9b1818a43ebb5d9b29f4db8536b809494fc23f6ff318ce12c5b3f6ed3836",
+  "provider_version": "0.1.0-dev.63",
+  "provider_commit": "a7a30c942318a530fbd9f934e183cd5833cccf95",
+  "provider_sha256": "0e0eb9bec9931ec43f63cf792e465e359bc1425543aefb7ab26d8dcda0b12d41",
   "protocol": 1,
   "attendee_client": "android-attendee",
   "staff_client": "android-staff",
@@ -10,5 +10,5 @@
   "staff_audience": "lfc-connector-android-staff",
   "max_access_seconds": 1600,
   "scope": "synthetic test only",
-  "evidence": "Exact Staff22/Reg20 actual same-origin TLS with Foundation55 source harness and Android Java provider clients; independent legacy native R14 runtime pin remains."
+  "evidence": "Foundation63 source reference gateway and exact Staff32/Reg27 owning artifacts passed real short and long pairing modes, independent TLS pin, attendee/staff scope, operation and logout. Signed sequence8 remains immutable; coordinated provider pin and physical rollout follow."
 }
