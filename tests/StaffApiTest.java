@@ -3,6 +3,7 @@ package lfc.android;
 import lfc.android.api.StaffClient;
 import lfc.android.api.StaffOperations;
 import lfc.android.api.Workboard;
+import lfc.android.api.StaffShifts;
 import lfc.android.api.StaffDesk;
 import lfc.android.api.StaffDeskStore;
 import lfc.android.api.BadgeDisplay;
@@ -18,6 +19,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Base64;
 import java.util.Map;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
@@ -93,9 +95,18 @@ public final class StaffApiTest {
                 try{StaffOperations.vendors(lfc.android.api.Json.parse(malformed.getBytes(java.nio.charset.StandardCharsets.UTF_8)));throw new AssertionError("Invalid vendor projection accepted");}catch(IOException expected){}
             }
 
-            java.util.List<?> shifts=(java.util.List<?>)client.shifts().get("items");check(shifts.size()==1);
-            String shift=(String)((Map<?,?>)shifts.get(0)).get("id");
-            Map<String,Object> application=client.applyShift(shift);check("pending".equals(application.get("state")));check(application.equals(client.applyShift(shift)));
+            StaffShifts.View shifts=client.shiftView();check(shifts.shifts.size()==1&&!shifts.limited);
+            StaffShifts.Shift selected=shifts.shifts.get(0);check(selected.name.equals("Synthetic shift")&&selected.capacity==2&&selected.detail().contains("not open places"));
+            try{client.requestShift(selected,false);throw new AssertionError("Unconfirmed shift accepted");}catch(IOException expected){}
+            Map<?,?> raw=(Map<?,?>)((List<?>)client.shifts().get("items")).get(0);
+            Map<Object,Object> badRow=new java.util.LinkedHashMap<>(raw);badRow.put("id",id());StaffShifts.Shift wrong=StaffShifts.parse(java.util.Collections.singletonMap("items",java.util.Collections.singletonList(badRow))).shifts.get(0);
+            try{client.requestShift(wrong,true);throw new AssertionError("Unknown shift accepted");}catch(IOException expected){}
+            badRow=new java.util.LinkedHashMap<>(raw);badRow.put("ends_at","2027-02-30T10:00:00.000Z");
+            try{StaffShifts.parse(java.util.Collections.singletonMap("items",java.util.Collections.singletonList(badRow)));throw new AssertionError("Malformed shift accepted");}catch(IOException expected){}
+            java.util.concurrent.atomic.AtomicInteger checks=new java.util.concurrent.atomic.AtomicInteger();
+            try{client.requestShift(selected,true,()->checks.getAndIncrement()==0);throw new AssertionError("Expired shift review dispatched");}catch(IOException expected){}
+            StaffShifts.Request application=client.requestShift(selected,true);check("pending".equals(application.state));
+            StaffShifts.Request replay=client.requestShift(selected,true);check(application.id.equals(replay.id)&&application.state.equals(replay.state));
             String operation=id(),scan=id();
             Map<String,Object> first=client.checkIn(scan,operation,badge1);
             check("responded".equals(first.get("delivery")));
