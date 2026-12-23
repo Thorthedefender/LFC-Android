@@ -1,8 +1,8 @@
 {
   "provider": "LFC-Foundation",
-  "provider_version": "0.1.0-dev.63",
-  "provider_commit": "a7a30c942318a530fbd9f934e183cd5833cccf95",
-  "provider_sha256": "0e0eb9bec9931ec43f63cf792e465e359bc1425543aefb7ab26d8dcda0b12d41",
+  "provider_version": "0.1.0-dev.64",
+  "provider_commit": "96d4e3280dcdb44e2accfc3145407797e9706b91",
+  "provider_sha256": "66db56bc23026ffedf83f70ff3806f0fd1d9b402a3a566d9e82911757923b73f",
   "protocol": 1,
   "attendee_client": "android-attendee",
   "staff_client": "android-staff",
@@ -10,5 +10,5 @@
   "staff_audience": "lfc-connector-android-staff",
   "max_access_seconds": 1600,
   "scope": "synthetic test only",
-  "evidence": "Foundation63 source reference gateway and exact Staff32/Reg27 owning artifacts passed real short and long pairing modes, independent TLS pin, attendee/staff scope, operation and logout. Signed sequence8 remains immutable; coordinated provider pin and physical rollout follow."
+  "evidence": "Foundation64 source reference with exact Staff32/Reg27 owning artifacts: actual gateway-generated QR pixels decoded by Android Java, reviewed origin/pin/client and verified actual TLS owner-provider pairings, scopes and logout. Manual and legacy long formats preserved. Signed sequence8 immutable; new coordinated provider repin and physical rollout pending."
 }

@@ -29,6 +29,7 @@ final class StaffCamera implements TextureView.SurfaceTextureListener {
     private final CameraManager manager;
     private final TextureView view;
     private final Result callback;
+    private final boolean pairing;
     private final HandlerThread worker=new HandlerThread("lfc-staff-camera");
     private final Handler background,main=new Handler(android.os.Looper.getMainLooper());
     private volatile boolean closed;
@@ -40,7 +41,10 @@ final class StaffCamera implements TextureView.SurfaceTextureListener {
     private long lastFrame;
     private int focusMode=CaptureRequest.CONTROL_AF_MODE_OFF;
     StaffCamera(Context context,TextureView view,Result callback){
-        manager=(CameraManager)context.getSystemService(Context.CAMERA_SERVICE);this.view=view;this.callback=callback;
+        this(context,view,callback,false);
+    }
+    StaffCamera(Context context,TextureView view,Result callback,boolean pairing){
+        manager=(CameraManager)context.getSystemService(Context.CAMERA_SERVICE);this.view=view;this.callback=callback;this.pairing=pairing;
         worker.start();background=new Handler(worker.getLooper());view.setSurfaceTextureListener(this);
         if(view.isAvailable())start(view.getSurfaceTexture());
     }
@@ -107,7 +111,7 @@ final class StaffCamera implements TextureView.SurfaceTextureListener {
             if(image==null||closed||delivered||SystemClock.elapsedRealtime()-lastFrame<180)return;
             lastFrame=SystemClock.elapsedRealtime();Rect crop=image.getCropRect();Image.Plane plane=image.getPlanes()[0];
             byte[] data=CameraCredential.copyLuma(plane.getBuffer(),plane.getRowStride(),plane.getPixelStride(),crop.left,crop.top,crop.width(),crop.height());
-            String token;try{token=CameraCredential.decode(data,crop.width(),crop.height());}finally{Arrays.fill(data,(byte)0);}
+            String token;try{token=pairing?CameraCredential.decodePairing(data,crop.width(),crop.height()):CameraCredential.decode(data,crop.width(),crop.height());}finally{Arrays.fill(data,(byte)0);}
             if(token!=null){delivered=true;main.post(new Runnable(){public void run(){if(!closed){callback.decoded(token);close();}}});}
         }catch(Exception error){if(!closed)fail();}
     }

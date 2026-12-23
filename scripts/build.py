@@ -47,7 +47,7 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
     verify_update_sources(ROOT)
     verify_bench_source(ROOT)
     out=out.absolute();out.mkdir(parents=True,exist_ok=True)
-    target=out/("lfc-android-0.1.0-dev.24-unsigned.apk" if mode=="apk" else "lfc-android-portable-0.1.0-dev.24.jar")
+    target=out/("lfc-android-0.1.0-dev.25-unsigned.apk" if mode=="apk" else "lfc-android-portable-0.1.0-dev.25.jar")
     if target.exists():raise ValueError("Use empty output directory")
     with tempfile.TemporaryDirectory(prefix="lfc-android-build-") as temp:
         work=Path(temp);upstream=work/"lfc/presentation/PublicView.java";upstream.parent.mkdir(parents=True)
@@ -93,7 +93,7 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
                 raise ValueError("Required Android SDK build tool unavailable: "+name)
             if not android_jar.is_file() or not (tools/"core-lambda-stubs.jar").is_file():raise ValueError("Exact Android API 35 and lambda stub unavailable")
             subprocess.run([*java_compiler(),"-source","8","-target","8","-bootclasspath",os.pathsep.join((str(tools/"core-lambda-stubs.jar"),str(android_jar))),"-d",str(classes),*(str(p) for p in qrfiles)],check=True,timeout=120)
-            sources.extend(str(ROOT/"src/main/java/lfc/android"/name) for name in ("MainActivity.java","RuntimeBench.java","BenchProfilePicker.java","AccountSetup.java"))
+            sources.extend(str(ROOT/"src/main/java/lfc/android"/name) for name in ("MainActivity.java","RuntimeBench.java","BenchProfilePicker.java","AccountSetup.java","PairingScanActivity.java"))
             update_config=work/"FixtureUpdateConfig.java";update_config.write_text(java_source(test_update,"lfc.android","attendee-staff-android"));sources.append(str(update_config))
             config=work/"FixtureFeedConfig.java"
             args=None
@@ -167,7 +167,7 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
             subprocess.run([tool("d8"),"--min-api","26","--lib",str(android_jar),"--output",str(dex),str(compiled)],check=True,timeout=120)
             resources=work/"resources.apk"
             manifest=work/"AndroidManifest.xml";manifest_raw=(ROOT/"src/main/AndroidManifest.xml").read_text()
-            # Camera permission is requested only when the operator explicitly activates staff camera in a verified test profile.
+            # Camera permission is requested only after an explicit staff camera or ordinary pairing scan action.
             manifest.write_text(manifest_raw)
             subprocess.run([tool("aapt2"),"link","-o",str(resources),"-I",str(android_jar),"--manifest",str(manifest)],check=True,timeout=120)
             unaligned=work/"unaligned.apk"
