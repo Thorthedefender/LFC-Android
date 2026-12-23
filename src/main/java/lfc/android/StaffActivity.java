@@ -26,6 +26,7 @@ import lfc.android.api.StaffQueue;
 import lfc.android.api.StaffDesk;
 import lfc.android.api.StaffOperations;
 import lfc.android.api.Workboard;
+import lfc.android.api.StaffShifts;
 import lfc.android.api.BadgeDisplay;
 
 /** Non-exported separate staff synthetic mode. Scope and acknowledgement belong to providers. */
@@ -52,6 +53,7 @@ public final class StaffActivity extends Activity {
     private StaffCamera camera;
     private TextView status,dashboard,queueState;
     private Spinner shifts;
+    private StaffShifts.View shiftProjection;private long shiftUntil;private TextView shiftDetails;
     private Button connect,refreshShifts,shiftApply,scan,enroll,lease,pending,sync,revoke,discard,exit;
     private String scanValue,scanId,operationId;
     private boolean onlineUnknown,cached,canScan,hasPending;
@@ -68,7 +70,7 @@ public final class StaffActivity extends Activity {
         staffProof=input("Synthetic Staff proof",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD,4096);
         regProof=input("Synthetic Reg staff proof",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD,4096);
         connect=button("Verify staff session");dashboard=label("",16);refreshShifts=button("Load scoped shifts");shifts=new Spinner(this);
-        shifts.setSaveEnabled(false);shifts.setContentDescription("Available assigned-scope shifts");shiftApply=button("Request selected shift");
+        shifts.setSaveEnabled(false);shifts.setContentDescription("Current scoped shifts");shiftApply=button("Review selected shift request");shiftDetails=label("",16);
         credential=input("Signed badge from camera, test scanner or manual input",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD,2048);
         cameraButton=button("Open test camera");
         scan=button("Online check-in");enroll=button("Enroll test device");lease=button("Get new five-minute offline lease");pending=button("Queue offline scan — pending only");
@@ -81,7 +83,7 @@ public final class StaffActivity extends Activity {
         shiftsTab=button("Shifts");deskTab=button("Registration desk");admissionTab=button("Admission");offlineTab=button("Offline device");
         workspaceNav.addView(navRow(shiftsTab,deskTab));workspaceNav.addView(navRow(admissionTab,offlineTab));
         programTab=button("Program and rooms");vendorsTab=button("Vendor applications");workspaceNav.addView(navRow(programTab,vendorsTab));workboardTab=button("Workboard and notices");workspaceNav.addView(workboardTab);content.addView(workspaceNav);
-        shiftsPanel=panel();heading(shiftsPanel,"Assigned-scope shifts");for(View v:new View[]{refreshShifts,shifts,shiftApply})shiftsPanel.addView(v);content.addView(shiftsPanel);
+        shiftsPanel=panel();heading(shiftsPanel,"Current scoped shifts");for(View v:new View[]{refreshShifts,shifts,shiftDetails,shiftApply})shiftsPanel.addView(v);content.addView(shiftsPanel);
         deskView=new StaffDeskView(this);content.addView(deskView.section);
         admissionPanel=panel();heading(admissionPanel,"Badge admission");for(View v:new View[]{cameraButton,credential,scan})admissionPanel.addView(v);content.addView(admissionPanel);
         offlinePanel=panel();heading(offlinePanel,"Offline device and pending scans");
@@ -117,8 +119,8 @@ public final class StaffActivity extends Activity {
         discard.setOnClickListener(new View.OnClickListener(){public void onClick(View v){discard();}});
         exit.setOnClickListener(new View.OnClickListener(){public void onClick(View v){requestExit();}});
         shifts.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
-            public void onItemSelected(android.widget.AdapterView<?> p,View v,int pos,long id){controls();}
-            public void onNothingSelected(android.widget.AdapterView<?> p){controls();}
+            public void onItemSelected(android.widget.AdapterView<?> p,View v,int pos,long id){renderShift();controls();}
+            public void onNothingSelected(android.widget.AdapterView<?> p){renderShift();controls();}
         });
         LinearLayout page=panel(),header=panel();header.setPadding(dp(16),dp(12),dp(16),dp(8));header.addView(title);header.addView(status);
         page.addView(header);scroll.addView(content);page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));setContentView(page);controls();expiryWatch.postDelayed(expiryCheck,1000);
@@ -126,6 +128,7 @@ public final class StaffActivity extends Activity {
     private final Runnable expiryCheck=new Runnable(){public void run(){
         if(!active)return;
         if(connected&&!busy&&desk!=null&&!desk.valid()){leave();finish();return;}
+        if(!busy&&shiftProjection!=null&&android.os.SystemClock.elapsedRealtime()>=shiftUntil){clearShift();if(selectedSection==SHIFTS)status.setText("Shift selection expired. Refresh owning shifts.");controls();}
         expiryWatch.postDelayed(this,1000);
     }};
     private LinearLayout panel(){LinearLayout layout=new LinearLayout(this);layout.setOrientation(LinearLayout.VERTICAL);layout.setSaveEnabled(false);return layout;}
@@ -135,7 +138,7 @@ public final class StaffActivity extends Activity {
     private void selectSection(int section){
         if(!active||busy||!connected)return;stopCamera();
         if(selectedSection==DESK&&section!=DESK)deskView.clearResult();
-        if(selectedSection!=section){operationsView.clear();workboardView.clear();}
+        if(selectedSection!=section){operationsView.clear();workboardView.clear();clearShift();}
         selectedSection=section;controls();
     }
     private void navigation(boolean idle,boolean replacementPending){
@@ -171,7 +174,7 @@ public final class StaffActivity extends Activity {
     }
     private void controls(){
         boolean idle=active&&!busy;boolean replacementPending=desk!=null&&desk.hasPending();connect.setEnabled(idle&&!connected);staffProof.setEnabled(idle&&!connected);regProof.setEnabled(idle&&!connected);
-        refreshShifts.setEnabled(idle&&connected&&hint("staff.shift.read"));shifts.setEnabled(idle&&connected&&hint("staff.shift.read"));shiftApply.setEnabled(idle&&connected&&hint("staff.shift.read")&&shifts.getSelectedItem()!=null);
+        refreshShifts.setEnabled(idle&&connected&&hint("staff.shift.read"));shifts.setEnabled(idle&&connected&&hint("staff.shift.read"));shiftApply.setEnabled(idle&&connected&&hint("staff.shift.read")&&selectedShift()!=null);
         cameraButton.setEnabled(idle&&connected&&!onlineUnknown&&!replacementPending);
         credential.setEnabled(idle&&connected&&!onlineUnknown&&!replacementPending&&camera==null);scan.setEnabled(idle&&connected&&!replacementPending&&camera==null);enroll.setEnabled(idle&&connected&&device!=null);
         lease.setEnabled(idle&&connected&&device!=null&&!cached&&!replacementPending);pending.setEnabled(idle&&connected&&canScan&&!onlineUnknown&&!replacementPending&&camera==null);
@@ -291,24 +294,48 @@ public final class StaffActivity extends Activity {
                 .setNegativeButton("Stay",null).setPositiveButton("Leave test workspace",new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int x){leave();finish();}}).show();
         }else{leave();finish();}
     }
-    private static final class Shift{
-        final String id,name,starts,ends;
-        Shift(Map<?,?> row){id=(String)row.get("id");name=(String)row.get("name");starts=(String)row.get("starts_at");ends=(String)row.get("ends_at");}
-        @Override public String toString(){return name+" • "+starts+" – "+ends;}
+    private StaffShifts.Shift selectedShift(){
+        if(shiftProjection==null||shiftProjection.limited||android.os.SystemClock.elapsedRealtime()>=shiftUntil)return null;
+        Object value=shifts.getSelectedItem();return value instanceof StaffShifts.Shift&&shiftProjection.matches((StaffShifts.Shift)value)?(StaffShifts.Shift)value:null;
+    }
+    private void renderShift(){
+        if(shiftDetails==null)return;
+        Object value=shifts.getSelectedItem();
+        if(shiftProjection==null){shiftDetails.setText("");return;}
+        if(shiftProjection.limited){shiftDetails.setText("Limited owning shift list. Request disabled.");return;}
+        shiftDetails.setText(value instanceof StaffShifts.Shift?((StaffShifts.Shift)value).detail():"No current scoped shift.");
+    }
+    private void clearShift(){
+        shiftProjection=null;shiftUntil=0;
+        if(shifts!=null)shifts.setAdapter(null);
+        if(shiftDetails!=null)shiftDetails.setText("");
     }
     private void shifts(){
-        work(new Task<List<Shift>>(){public List<Shift> run()throws Exception{
-            Object rows=client.shifts().get("items");if(!(rows instanceof List)||((List<?>)rows).size()>500)throw new IllegalStateException("Invalid shift list");
-            List<Shift> out=new ArrayList<>();for(Object row:(List<?>)rows)if(row instanceof Map)out.add(new Shift((Map<?,?>)row));return out;
-        }},new Done<List<Shift>>(){public void apply(List<Shift> rows){
-            ArrayAdapter<Shift> a=new ArrayAdapter<>(StaffActivity.this,android.R.layout.simple_spinner_item,rows);a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);shifts.setAdapter(a);
-            status.setText(rows.isEmpty()?"No eligible shifts.":"Scoped shifts loaded.");
-        }});
+        if(!connected||!hint("staff.shift.read")||busy)return;
+        clearShift();
+        work(new Task<StaffShifts.View>(){public StaffShifts.View run()throws Exception{return client.shiftView();}},
+            new Done<StaffShifts.View>(){public void apply(StaffShifts.View value){
+                shiftProjection=value;shiftUntil=android.os.SystemClock.elapsedRealtime()+30000;
+                ArrayAdapter<StaffShifts.Shift> adapter=new ArrayAdapter<>(StaffActivity.this,android.R.layout.simple_spinner_item,value.shifts);
+                adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);shifts.setAdapter(adapter);renderShift();
+                status.setText(value.limited?"Limited owning shift projection. Requests disabled.":value.shifts.isEmpty()?"No accessible shifts.":"Current scoped shifts loaded; select a shift for review.");
+            }});
     }
     private void apply(){
-        Object chosen=shifts.getSelectedItem();if(!(chosen instanceof Shift))return;final String id=((Shift)chosen).id;
-        work(new Task<Map<String,Object>>(){public Map<String,Object> run()throws Exception{return client.applyShift(id);}},
-            new Done<Map<String,Object>>(){public void apply(Map<String,Object> row){status.setText("Shift request: "+row.get("state")+" (Staff authority).");}});
+        final StaffShifts.Shift selected=selectedShift();
+        if(!active||busy||!connected||selectedSection!=SHIFTS||selected==null||!hint("staff.shift.read"))return;
+        final long reviewedUntil=shiftUntil;
+        new AlertDialog.Builder(this).setTitle("Review exact shift request")
+            .setMessage(selected.detail()+"\nThe owning provider verifies scope and request state. A request is not an assignment.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Confirm exact shift request",new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int x){
+                if(!active||busy||selectedSection!=SHIFTS||selectedShift()!=selected||android.os.SystemClock.elapsedRealtime()>=reviewedUntil){status.setText("Shift selection expired or changed. Refresh current shifts.");return;}
+                clearShift();
+                work(new Task<StaffShifts.Request>(){public StaffShifts.Request run()throws Exception{
+                    if(!active||android.os.SystemClock.elapsedRealtime()>=reviewedUntil)throw new java.io.IOException("Shift review expired");
+                    return client.requestShift(selected,true,new java.util.function.BooleanSupplier(){public boolean getAsBoolean(){return active&&android.os.SystemClock.elapsedRealtime()<reviewedUntil;}});
+                }},new Done<StaffShifts.Request>(){public void apply(StaffShifts.Request result){shiftDetails.setText(result.detail());status.setText("Owning shift request: "+result.state+". Refresh shifts before another request.");}},
+                "Shift request denied, unavailable or uncertain. Refresh owning shifts; no automatic retry.");
+            }}).show();
     }
     private void toggleCamera(){
         if(camera!=null){stopCamera();controls();return;}
@@ -390,6 +417,7 @@ public final class StaffActivity extends Activity {
         if(deskView!=null)deskView.clear();
         if(operationsView!=null)operationsView.clear();
         if(workboardView!=null)workboardView.clear();
+        clearShift();
         if(content!=null)content.removeAllViews();
         if(staffProof!=null)staffProof.setText("");if(regProof!=null)regProof.setText("");if(credential!=null)credential.setText("");
         if(dashboard!=null)dashboard.setText("");if(queueState!=null)queueState.setText("");scanValue=null;scanId=null;operationId=null;

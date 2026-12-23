@@ -45,6 +45,15 @@ public final class StaffClient implements AutoCloseable {
     public synchronized StaffOperations.Vendors vendors()throws IOException{guard();return StaffOperations.vendors(console.console("vendor-admin",staff,null,Collections.<String,Object>emptyMap()));}
     public synchronized Map<String,Object> shifts()throws IOException{guard();return console.console("shifts",staff,null,Collections.<String,Object>emptyMap());}
     public synchronized Map<String,Object> applyShift(String shift)throws IOException{guard();return console.console("shift-apply",staff,null,fields("shift",RegistrationTransport.id(shift)));}
+    public synchronized StaffShifts.View shiftView()throws IOException{return StaffShifts.parse(shifts());}
+    public synchronized StaffShifts.Request requestShift(StaffShifts.Shift reviewed,boolean confirmed)throws IOException{
+        return requestShift(reviewed,confirmed,new java.util.function.BooleanSupplier(){public boolean getAsBoolean(){return true;}});
+    }
+    public synchronized StaffShifts.Request requestShift(StaffShifts.Shift reviewed,boolean confirmed,java.util.function.BooleanSupplier stillCurrent)throws IOException{
+        guard();if(!confirmed||reviewed==null||stillCurrent==null||!stillCurrent.getAsBoolean())throw new IOException("Explicit current shift review required");
+        StaffShifts.View current=shiftView();if(!current.matches(reviewed))throw new IOException("Owning shift changed or limited");
+        guard();if(!stillCurrent.getAsBoolean())throw new IOException("Shift review expired before dispatch");return StaffShifts.confirmed(applyShift(reviewed.id));
+    }
     private Map<String,Object> desk(String action,String resource,Map<String,Object> body,String operation)throws IOException{
         guard();return console.console("desk",staff,reg,fields("action",action,"resource",RegistrationTransport.id(resource),"body",body,"operation_id",RegistrationTransport.id(operation)));
     }
