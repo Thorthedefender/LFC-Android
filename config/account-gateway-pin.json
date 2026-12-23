@@ -10,5 +10,5 @@
   "staff_audience": "lfc-connector-android-staff",
   "max_access_seconds": 1600,
   "scope": "synthetic test only",
-  "evidence": "Exact connected Foundation65/Staff33/Reg28/Website30 cohort: current Android25 QR/manual and legacy pairing verified on isolated real TLS and host-generated QR pixels, same-event workflows, signed badge replacement and offline device scope. Physical and stable signing pending."
+  "evidence": "Exact connected Foundation65/Staff36/Reg30/Website33 cohort: current Android25 QR/manual and legacy pairing verified on isolated real TLS and host-generated QR pixels, same-event workflows, signed badge replacement and offline device scope. Physical and stable signing pending."
 }
