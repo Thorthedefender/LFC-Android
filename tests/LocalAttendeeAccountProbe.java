@@ -35,7 +35,11 @@ public final class LocalAttendeeAccountProbe {
         try{login(origin,pin,"test-native-android",PASSWORD);throw new AssertionError("Wrong CA request created an account");}
         catch(IOException denied){}
         create(origin,pin,"test-native-android");create(origin,pin,"test-native-other");
-        AccountConnection a=login(origin,pin,"test-native-android",PASSWORD);
+        java.util.concurrent.atomic.AtomicLong frozenTick=new java.util.concurrent.atomic.AtomicLong(-1);
+        LongSupplier boundaryTick=()->frozenTick.get()<0?TICK.getAsLong():frozenTick.get();
+        char[] boundaryPass=PASSWORD.toCharArray();
+        AccountConnection a=AccountConnection.loginLocalAttendee(origin,pin,"test-native-android",boundaryPass,WALL,boundaryTick);
+        wiped(boundaryPass);
         AccountConnection a2=login(origin,pin,"test-native-android",PASSWORD);
         AccountConnection b=login(origin,pin,"test-native-other",PASSWORD);
         if(!a.active()||!a.localAttendee()||!a.localHandle().equals("test-native-android")||!a.actor().equals(a2.actor())||a.actor().equals(b.actor())
@@ -55,8 +59,16 @@ public final class LocalAttendeeAccountProbe {
         if(!"captured".equals(fa.confirmPayment(review.order,true)))throw new AssertionError("Synthetic payment not captured");
         if(!"confirmed".equals(fa.finishOrder())||!Boolean.TRUE.equals(fa.receipt(review.order).get("receipt_available")))throw new AssertionError("Confirmed receipt missing");
         Map<?,?> line=fa.lines(review.order).get(0);String hold=(String)line.get("hold_id");
+        // Hold the client tick at the preceding second across a real provider
+        // issue boundary. Exact authenticated post-issue account sampling must
+        // advance it before the strict verifier accepts this new badge.
+        frozenTick.set(TICK.getAsLong());
+        a.verifyLocalAccount();long before=a.fixtureClock();
+        Thread.sleep(1250);
         String credential=fa.badge(review.order,hold,1);
+        if(a.fixtureClock()<=before)throw new AssertionError("Post-issue owning clock did not advance");
         new BadgeDisplay(a.org(),a.event(),a.badgeKey(),a::fixtureClock).verify(credential);
+        frozenTick.set(-1);
         try{fb.receipt(review.order);throw new AssertionError("Cross-account receipt");}catch(IOException denied){}
         if(!fb.orderHistory().orders.isEmpty())throw new AssertionError("Cross-account history");
         try{ca.beginRecovery();throw new AssertionError("Local route used unrelated provider recovery");}catch(IOException denied){}

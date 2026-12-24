@@ -16,7 +16,7 @@ def run(candidate):
         with ZipFile(a) as z:assert b"Project Nayuki" in z.read("META-INF/LICENSE-NAYUKI.txt")
         main=["java","-cp",str(a),"lfc.android.PortableMain"]
         info=json.loads(subprocess.check_output([*main,"test"],text=True,timeout=10))
-        assert info=={"service":"LFC-Android","version":"0.1.0-dev.26","foundation_version":"0.1.0-dev.18","profile":"test","audience":"public-only","authenticated":False,"network":"disabled"}
+        assert info=={"service":"LFC-Android","version":"0.1.0-dev.27","foundation_version":"0.1.0-dev.18","profile":"test","audience":"public-only","authenticated":False,"network":"disabled"}
         assert subprocess.run([*main,"production"],capture_output=True,timeout=10).returncode==2
         classes=root/"test-classes";classes.mkdir()
         subprocess.run([*java_compiler(),"-source","8","-target","8","-Xlint:all,-options","-Werror","-cp",str(a),
@@ -29,7 +29,8 @@ def run(candidate):
         assert any(p.get(android+"name")=="android.hardware.camera.any" and p.get(android+"required")=="false" for p in manifest.findall("uses-feature"))
         app=manifest.find("application")
         assert app.get(android+"allowBackup")=="false" and app.get(android+"usesCleartextTraffic")=="false"
-        protected={a.get(android+"name"):a.get(android+"exported") for a in app.findall("activity")};assert protected[".AttendeeActivity"]==protected[".StaffActivity"]=="false"
+        protected={a.get(android+"name"):a.get(android+"exported") for a in app.findall("activity")};assert protected[".AttendeeActivity"]==protected[".StaffActivity"]==protected[".LocalStaffActivity"]=="false"
+        assert manifest.get(android+"versionCode")=="27"
         bad=root/"bad";shutil.copytree(candidate,bad)
         pin=json.loads((ROOT/"config/foundation-pin.json").read_text())
         with (bad/pin["artifacts"][1]["name"]).open("ab") as stream:stream.write(b"tampered")

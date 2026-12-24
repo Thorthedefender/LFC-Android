@@ -15,6 +15,7 @@ from consume_pin import parse_pin,verify_pin
 from update_fixture import java_source
 from update_source_pin import verify_update_sources
 from bench_source_pin import verify_bench_source
+from local_staff_source_pin import verify_local_staff_pin
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -53,8 +54,9 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
                "reg_credential_contract_sha256":"b3509f68aae94a8aab9e35b6a2bea8812116c63bc160090b0b2ec1d16d206873","client":"android-attendee",
                "prefix":"/connection/v1/android-attendee/local-account/","max_fixture_seconds":900,"persistent_bearer":False,"production_authorized":False}):
         raise ValueError("Exact reviewed native attendee account gateway contract required")
+    verify_local_staff_pin(ROOT)
     out=out.absolute();out.mkdir(parents=True,exist_ok=True)
-    target=out/("lfc-android-0.1.0-dev.26-unsigned.apk" if mode=="apk" else "lfc-android-portable-0.1.0-dev.26.jar")
+    target=out/("lfc-android-0.1.0-dev.27-unsigned.apk" if mode=="apk" else "lfc-android-portable-0.1.0-dev.27.jar")
     if target.exists():raise ValueError("Use empty output directory")
     with tempfile.TemporaryDirectory(prefix="lfc-android-build-") as temp:
         work=Path(temp);upstream=work/"lfc/presentation/PublicView.java";upstream.parent.mkdir(parents=True)
@@ -100,7 +102,7 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
                 raise ValueError("Required Android SDK build tool unavailable: "+name)
             if not android_jar.is_file() or not (tools/"core-lambda-stubs.jar").is_file():raise ValueError("Exact Android API 35 and lambda stub unavailable")
             subprocess.run([*java_compiler(),"-source","8","-target","8","-bootclasspath",os.pathsep.join((str(tools/"core-lambda-stubs.jar"),str(android_jar))),"-d",str(classes),*(str(p) for p in qrfiles)],check=True,timeout=120)
-            sources.extend(str(ROOT/"src/main/java/lfc/android"/name) for name in ("MainActivity.java","RuntimeBench.java","BenchProfilePicker.java","AccountSetup.java","LocalAttendeeSetup.java","PairingScanActivity.java"))
+            sources.extend(str(ROOT/"src/main/java/lfc/android"/name) for name in ("MainActivity.java","RuntimeBench.java","BenchProfilePicker.java","AccountSetup.java","LocalAttendeeSetup.java","LocalStaffActivity.java","PairingScanActivity.java"))
             update_config=work/"FixtureUpdateConfig.java";update_config.write_text(java_source(test_update,"lfc.android","attendee-staff-android"));sources.append(str(update_config))
             config=work/"FixtureFeedConfig.java"
             args=None
