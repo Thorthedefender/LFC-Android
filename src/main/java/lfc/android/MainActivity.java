@@ -72,7 +72,8 @@ public final class MainActivity extends Activity {
         content.addView(heading);content.addView(navigation);content.addView(description);content.addView(optionalNews);content.addView(markRead);content.addView(gallery);content.addView(status);
         TextView connectionHeading=label(20);connectionHeading.setText("Your convention workspace");if(android.os.Build.VERSION.SDK_INT>=28)connectionHeading.setAccessibilityHeading(true);
         connectionStatus=label(16);connectionStatus.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        Button accountConnect=button("Connect to LFC server");accountConnect.setOnClickListener(v->AccountSetup.open(MainActivity.this,()->{refreshConnection();render();}));
+        Button accountConnect=button("Pair staff or legacy test account");accountConnect.setOnClickListener(v->AccountSetup.open(MainActivity.this,()->{refreshConnection();render();}));
+        Button localAttendee=button("Attendee account • Sign in or create");localAttendee.setOnClickListener(v->openLocalAttendee());
         Button scanPair=button("Scan test pairing QR");scanPair.setOnClickListener(v->{AccountSetup.cancel();startActivity(new android.content.Intent(MainActivity.this,PairingScanActivity.class));});
         profileButton=button("Import private test bench profile");profileButton.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){AccountSetup.cancel();BenchProfilePicker.open(MainActivity.this);}});
         clearProfile=button("Disconnect test connection");clearProfile.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){AccountSetup.cancel();RuntimeBench.clear();refreshConnection();render();}});
@@ -86,7 +87,7 @@ public final class MainActivity extends Activity {
             if(checkSelfPermission(android.Manifest.permission.CAMERA)==android.content.pm.PackageManager.PERMISSION_GRANTED)openStaffCamera();
             else requestPermissions(new String[]{android.Manifest.permission.CAMERA},STAFF_CAMERA);
         }});
-        content.addView(connectionHeading);content.addView(connectionStatus);content.addView(scanPair);content.addView(accountConnect);content.addView(profileButton);content.addView(clearProfile);
+        content.addView(connectionHeading);content.addView(connectionStatus);content.addView(localAttendee);content.addView(scanPair);content.addView(accountConnect);content.addView(profileButton);content.addView(clearProfile);
         content.addView(attendeeButton);content.addView(staffButton);content.addView(cameraButton);
         refreshConnection();
         updateButton=button("Check signed app update offer");
@@ -134,15 +135,22 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void openLocalAttendee(){
+        LocalAttendeeSetup.open(this,()->{
+            refreshConnection();render();
+            if(RuntimeBench.localAttendeeSelected())startActivity(new android.content.Intent(this,AttendeeActivity.class));
+        });
+    }
     private void showDisconnected(){
         new android.app.AlertDialog.Builder(this).setTitle("Connect test bench first")
-            .setMessage("This workspace is disconnected. Connect using your approved test account code or import the public legacy signed test profile. Do not enter real account or payment details.")
-            .setNegativeButton("Cancel",null).setPositiveButton("Connect to LFC",new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){AccountSetup.open(MainActivity.this,()->{refreshConnection();render();});}}).show();
+            .setMessage("This workspace is disconnected. Sign in to a synthetic attendee account, pair an approved test account code, or import the legacy signed test profile. Do not enter real account or payment details.")
+            .setNegativeButton("Cancel",null).setNeutralButton("Pair test code",(d,w)->AccountSetup.open(MainActivity.this,()->{refreshConnection();render();}))
+            .setPositiveButton("Attendee sign in",(d,w)->openLocalAttendee()).show();
     }
     private void refreshConnection(){
         if(connectionStatus==null)return;
         lfc.android.api.BenchSession active=RuntimeBench.current();
-        connectionStatus.setText(RuntimeBench.accountSelected()?(RuntimeBench.selectionActive()?"Verified one-address "+RuntimeBench.accountRole()+" account connection.":"Account connection expired."):(active!=null?"Verified test profile: "+active.profile().host()+" • expires "+new java.util.Date(active.profile().expiresEpoch()*1000L):
+        connectionStatus.setText(RuntimeBench.accountSelected()?(RuntimeBench.selectionActive()?(RuntimeBench.localAttendeeSelected()?"Verified attendee test account: "+RuntimeBench.localAttendeeHandle():("android-staff".equals(RuntimeBench.accountRole())?"Verified staff test connection.":"Verified paired attendee test connection.")):"Account connection expired."):(active!=null?"Verified test profile: "+active.profile().host()+" • expires "+new java.util.Date(active.profile().expiresEpoch()*1000L):
             RuntimeBench.staffEnabled()||RuntimeBench.attendeeEnabled()?"Explicit local fixture configured.":"Disconnected • Public preview available. Connect to the LFC test server or import a legacy profile."));
         clearProfile.setEnabled(RuntimeBench.hasSelection());
         if(updateResult!=null){++updateGeneration;if(updatePending!=null)updatePending.cancel(true);updateResult.setText(RuntimeBench.updateDescription());
@@ -224,6 +232,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onPause(){
+        AccountSetup.cancel();
         if(application!=null&&!suspended){application.suspend();suspended=true;++generation;++updateGeneration;if(updatePending!=null)updatePending.cancel(true);if(updateResult!=null)updateResult.setText("No verified current test update offer.");}
         super.onPause();
     }
@@ -235,6 +244,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy(){
+        AccountSetup.cancel();
         ++generation;++updateGeneration;if(pending!=null)pending.cancel(true);if(updatePending!=null)updatePending.cancel(true);worker.shutdownNow();
         if(application!=null)application.close();
         super.onDestroy();

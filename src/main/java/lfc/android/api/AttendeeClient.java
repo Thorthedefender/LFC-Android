@@ -9,6 +9,7 @@ import java.util.Map;
 public final class AttendeeClient implements AutoCloseable {
     private final RegistrationTransport transport;
     private String proof,session;
+    private boolean localSession;
     private AccountConnection gateway;
     public AttendeeClient(String origin,String org,String event,String ca)throws Exception{
         transport=new RegistrationTransport(origin,org,event,ca);
@@ -27,17 +28,18 @@ public final class AttendeeClient implements AutoCloseable {
     }
     private Map<String,Object> call(String operation,Object... pairs)throws IOException{
         if(!connected())throw new IOException("Connect with a verified test proof first");
-        Map<String,Object> body=fields(pairs);body.put("session",session);
+        Map<String,Object> body=fields(pairs);if(!localSession)body.put("session",session);
         return transport.post(operation,proof,body);
     }
-    public synchronized boolean connected(){return session!=null&&(gateway!=null?gateway.active():proof!=null);}
+    public synchronized boolean connected(){return localSession?gateway!=null&&gateway.localAttendee()&&gateway.active():session!=null&&(gateway!=null?gateway.active():proof!=null);}
     public synchronized void connect(String syntheticProof)throws IOException{
         if(gateway!=null)throw new IOException("Use the already verified account connection.");
         logout();
         establish(RegistrationTransport.proof(syntheticProof));
     }
     public synchronized void connectGateway()throws IOException{
-        if(gateway==null||!gateway.active()||session!=null)throw new IOException("Fresh verified account connection required.");
+        if(gateway==null||!gateway.active()||session!=null||localSession)throw new IOException("Fresh verified account connection required.");
+        if(gateway.localAttendee()){gateway.verifyLocalAccount();localSession=true;return;}
         establish(null);
     }
     private void establish(String p)throws IOException{
@@ -70,6 +72,7 @@ public final class AttendeeClient implements AutoCloseable {
         return call("badge-issue","order_id",RegistrationTransport.id(order),"hold_id",RegistrationTransport.id(hold),"slot",slot);
     }
     public synchronized String beginRecovery()throws IOException{
+        if(localSession)throw new IOException("Local attendee account recovery requires the owning account flow.");
         if(!connected())throw new IOException("Connect with a verified test proof first");
         Object result=transport.post("recovery-begin",proof,Collections.<String,Object>emptyMap()).get("challenge");
         if(!(result instanceof String)||!((String)result).matches("[A-Za-z0-9_-]{43}"))throw new IOException("Invalid recovery challenge");
@@ -85,8 +88,8 @@ public final class AttendeeClient implements AutoCloseable {
     }
     /** Clear local credentials even if TLS logout is unavailable; server expiry remains bounded. */
     public synchronized void logout(){
-        try{if(connected())call("session-close");}catch(IOException ignored){}
-        finally{proof=null;session=null;if(gateway!=null)gateway.close();}
+        try{if(connected()&&!localSession)call("session-close");}catch(IOException ignored){}
+        finally{proof=null;session=null;localSession=false;if(gateway!=null)gateway.close();}
     }
     @Override public void close(){logout();}
 }

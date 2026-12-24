@@ -16,16 +16,26 @@ final class RuntimeBench {
     private static volatile BenchSession selection;
     private static volatile AccountConnection account;
     private RuntimeBench(){}
-    static void select(byte[] file,String independentFingerprint)throws Exception{
+    static synchronized void select(byte[] file,String independentFingerprint)throws Exception{
         long now=System.currentTimeMillis()/1000L;
         BenchProfile verified=BenchProfile.verify(file,"attendee-staff-android",independentFingerprint,now);
         dropAccount();selection=new BenchSession(verified,new LongSupplier(){public long getAsLong(){return System.currentTimeMillis()/1000L;}},new LongSupplier(){public long getAsLong(){return SystemClock.elapsedRealtime();}});
     }
     private static void dropAccount(){AccountConnection prev=account;account=null;if(prev!=null)new Thread(prev::close,"lfc-account-logout").start();}
-    static void selectAccount(AccountConnection next){if(next==null||!next.active())throw new IllegalArgumentException("Verified account required.");dropAccount();selection=null;account=next;}
-    static void clear(){selection=null;dropAccount();}
+    static synchronized void selectAccount(AccountConnection next){if(next==null||!next.active())throw new IllegalArgumentException("Verified account required.");dropAccount();selection=null;account=next;}
+    static synchronized void clear(){selection=null;dropAccount();}
     static boolean hasSelection(){return selection!=null||account!=null;}
     static boolean accountSelected(){return account!=null;}
+    static boolean localAttendeeSelected(){AccountConnection c=account;return c!=null&&c.active()&&c.localAttendee();}
+    static String localAttendeeHandle(){AccountConnection c=account;return c==null?"":c.localHandle();}
+    static void changeAttendeePassword(char[] current,char[] next)throws Exception{
+        AccountConnection c=account;
+        try {if(c==null||!c.localAttendee()||!c.active())throw new IllegalStateException("Fresh attendee account required.");c.changeLocalPassword(current,next);}
+        finally{
+            if(current!=null)java.util.Arrays.fill(current,'\0');if(next!=null)java.util.Arrays.fill(next,'\0');
+            synchronized(RuntimeBench.class){if(c!=null&&c.localAttendee()&&account==c)dropAccount();}
+        }
+    }
     static boolean selectionActive(){return account!=null?account.active():current()!=null;}
     static String accountRole(){AccountConnection c=account;return c!=null&&c.active()?c.client():"";}
     static BenchSession current(){BenchSession s=selection;return s!=null&&s.active()?s:null;}

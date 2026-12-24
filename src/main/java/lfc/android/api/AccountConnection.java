@@ -28,6 +28,8 @@ public final class AccountConnection implements AutoCloseable {
     private final URI origin;
     private final SSLContext tls;
     private final String client,realm;
+    private final boolean localAttendee;
+    private String handle;
     private final LongSupplier wall,tick;
     private String token,actor;
     private long expiry,deadline,fixtureEpoch,fixtureTick;
@@ -35,13 +37,13 @@ public final class AccountConnection implements AutoCloseable {
     private byte[] badge;
     private Set<String> lanes=Collections.emptySet();
 
-    private AccountConnection(String endpoint,String fingerprint,String client,LongSupplier wall,LongSupplier tick)throws Exception{
-        this.origin=new URI(endpoint);this.client=client;this.wall=wall;this.tick=tick;
+    private AccountConnection(String endpoint,String fingerprint,String client,LongSupplier wall,LongSupplier tick,boolean localAttendee)throws Exception{
+        this.origin=new URI(endpoint);this.client=client;this.wall=wall;this.tick=tick;this.localAttendee=localAttendee;
         if(!"https".equals(origin.getScheme())||origin.getHost()==null||
            !(lfc.bench.BenchProfile.privateIPv4(origin.getHost())||"127.0.0.1".equals(origin.getHost()))||
            origin.getPort()<1||origin.getPort()>65535||origin.getRawUserInfo()!=null||origin.getRawQuery()!=null||
            origin.getRawFragment()!=null||!origin.getRawPath().isEmpty()||fingerprint==null||!fingerprint.matches("[a-f0-9]{64}")||
-           wall==null||tick==null||!("android-attendee".equals(client)||"android-staff".equals(client)))
+           wall==null||tick==null||!("android-attendee".equals(client)||"android-staff".equals(client))||(localAttendee&&!"android-attendee".equals(client)))
             throw new IllegalArgumentException("Explicit private HTTPS connection required.");
         realm="android-staff".equals(client)?"staff":"attendee";
         // Verify a single self-signed synthetic CA by independently provided 256-bit fingerprint.
@@ -65,9 +67,100 @@ public final class AccountConnection implements AutoCloseable {
     public static AccountConnection pair(String endpoint,String independentFingerprint,String client,String code,
             LongSupplier wall,LongSupplier tick)throws Exception{
         if(!pairingCode(client,code))throw new IllegalArgumentException("One-time test code required.");
-        AccountConnection connection=new AccountConnection(endpoint,independentFingerprint,client,wall,tick);
+        AccountConnection connection=new AccountConnection(endpoint,independentFingerprint,client,wall,tick,false);
         try{connection.exchange(code);return connection;}
         catch(Exception ex){connection.close();throw ex;}
+    }
+    /** Exact reviewed private synthetic account lane. No fallback to pairing or public issuer. */
+    public static void createLocalAttendee(String endpoint,String pin,String handle,char[] password,
+            LongSupplier wall,LongSupplier tick)throws Exception{
+        AccountConnection c=null;
+        try{
+            c=new AccountConnection(endpoint,pin,"android-attendee",wall,tick,true);
+            c.localStatus();
+            Map<String,Object> data=credentialFields(handle,password);
+            Map<String,Object> reply=c.call("local-account/create",null,CanonicalRequest.encode(data,4096),201);
+            if(reply.size()!=1||!"created".equals(reply.get("state")))throw new IOException("Unknown synthetic account creation outcome.");
+        } finally {if(password!=null)java.util.Arrays.fill(password,'\0');if(c!=null)c.close();}
+    }
+    public static AccountConnection loginLocalAttendee(String endpoint,String pin,String handle,char[] password,
+            LongSupplier wall,LongSupplier tick)throws Exception{
+        AccountConnection c=null;boolean success=false;
+        try{
+            c=new AccountConnection(endpoint,pin,"android-attendee",wall,tick,true);
+            c.localStatus();
+            Map<String,Object> row=c.call("local-account/login",null,CanonicalRequest.encode(credentialFields(handle,password),4096));
+            String token=text(row,"access_token");
+            if(!token.matches("[A-Za-z0-9_-]{43}"))throw new IOException("Invalid account proof.");
+            c.token=token;c.acceptLocal(row,true);
+            if(!c.handle.equals(handle.toLowerCase(java.util.Locale.ROOT)))throw new IOException("Wrong attendee account.");
+            c.verifyLocalAccount();
+            success=true;return c;
+        } finally {if(password!=null)java.util.Arrays.fill(password,'\0');if(!success&&c!=null)c.close();}
+    }
+    private static String passphrase(char[] value){
+        if(value==null||value.length<15||value.length>256)throw new IllegalArgumentException("Use a synthetic passphrase of 15–128 characters.");
+        String password=new String(value);
+        String normalized=java.text.Normalizer.normalize(password,java.text.Normalizer.Form.NFC);
+        int count=normalized.codePointCount(0,normalized.length());
+        if(count<15||count>128||normalized.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>512)
+            throw new IllegalArgumentException("Use a synthetic passphrase of 15–128 characters.");
+        return normalized;
+    }
+    private static Map<String,Object> credentialFields(String handle,char[] password){
+        if(handle==null||!handle.toLowerCase(java.util.Locale.ROOT).matches("test-[a-z0-9][a-z0-9._-]{2,31}"))
+            throw new IllegalArgumentException("Use a synthetic test- handle, not a real email.");
+        Map<String,Object> data=new LinkedHashMap<>();data.put("handle",handle.toLowerCase(java.util.Locale.ROOT));
+        data.put("password",passphrase(password));return data;
+    }
+    private void localStatus()throws IOException{
+        Map<String,Object> row=call("local-account/status",null,null);
+        Object raw=row.get("scope");
+        if(!localAttendee||row.size()!=7||!"synthetic-test".equals(row.get("profile"))||
+            !"android-attendee".equals(row.get("client"))||!"attendee".equals(row.get("realm"))||
+            !Boolean.TRUE.equals(row.get("account_login"))||!Boolean.FALSE.equals(row.get("session_persistent"))||
+            !Boolean.FALSE.equals(row.get("production_authorized"))||!(raw instanceof Map))
+            throw new IOException("Reviewed synthetic account lane unavailable.");
+        Map<?,?> scope=(Map<?,?>)raw;
+        if(scope.size()!=2||!id(text(scope,"org"))||!id(text(scope,"event")))throw new IOException("Invalid attendee scope.");
+        org=text(scope,"org");event=text(scope,"event");
+    }
+    private void acceptLocal(Map<String,Object> row,boolean initial)throws IOException{
+        String a=text(row,"actor_id"),h=text(row,"handle");
+        long epoch=number(row,"fixture_epoch"),limit=number(row,"expires_at_epoch"),remaining=number(row,"remaining_seconds");
+        if(!localAttendee||row.size()!=(initial?11:10)||!id(a)||!h.matches("test-[a-z0-9][a-z0-9._-]{2,31}")||
+           !org.equals(text(row,"org"))||!event.equals(text(row,"event"))||!client.equals(text(row,"client"))||
+           !realm.equals(text(row,"realm"))||epoch<=0||limit<=epoch||limit-epoch>900||remaining<1||remaining>limit-epoch)
+            throw new IOException("Invalid bounded attendee account metadata.");
+        byte[] b=unhex(text(row,"badge_key"));long t=tick.getAsLong();
+        if(initial){
+            actor=a;handle=h;expiry=limit;fixtureEpoch=epoch;fixtureTick=t;deadline=t+remaining*1000;badge=b;
+            Set<String> publicLanes=new HashSet<>();Collections.addAll(publicLanes,"android-attendee","staff-public","website-public");
+            lanes=Collections.unmodifiableSet(publicLanes);
+        }else{
+            if(!a.equals(actor)||!h.equals(handle)||limit!=expiry||!java.util.Arrays.equals(b,badge)||t<fixtureTick||
+                epoch<fixtureEpoch||Math.abs(epoch-(fixtureEpoch+(t-fixtureTick)/1000))>5)
+                throw new IOException("Attendee account scope changed.");
+            deadline=Math.min(deadline,t+remaining*1000);
+        }
+    }
+    public boolean localAttendee(){return localAttendee;}
+    public synchronized String localHandle(){return active()&&localAttendee?handle:"";}
+    public synchronized void verifyLocalAccount()throws IOException{
+        if(!active()||!localAttendee)throw new IOException("Fresh attendee account required.");
+        acceptLocal(call("local-account/account",token,CanonicalRequest.encode(Collections.<String,Object>emptyMap())),false);
+    }
+    public synchronized void changeLocalPassword(char[] current,char[] next)throws IOException{
+        try{
+            if(!localAttendee||!active())throw new IOException("Fresh attendee account required.");
+            Map<String,Object> data=new LinkedHashMap<>();data.put("current_password",passphrase(current));data.put("new_password",passphrase(next));
+            Map<String,Object> result=call("local-account/change-password",token,CanonicalRequest.encode(data,4096));
+            if(result.size()!=2||!"password-changed".equals(result.get("state"))||!Boolean.TRUE.equals(result.get("login_required")))
+                throw new IOException("Password change outcome unconfirmed.");
+        }finally{
+            if(current!=null)java.util.Arrays.fill(current,'\0');if(next!=null)java.util.Arrays.fill(next,'\0');
+            if(localAttendee)close();
+        }
     }
     public static boolean pairingCode(String client,String code){
         if(code==null||!("android-attendee".equals(client)||"android-staff".equals(client)))return false;
@@ -113,7 +206,7 @@ public final class AccountConnection implements AutoCloseable {
         now=wall.getAsLong();if(fixtureEpoch<=0||remaining<1||remaining>900||expiry<=now)throw new IOException("Invalid fixture lifetime.");
         fixtureTick=tick.getAsLong();deadline=fixtureTick+Math.min(remaining,expiry-now)*1000;
     }
-    public synchronized boolean active(){return token!=null&&wall.getAsLong()<expiry&&tick.getAsLong()>=fixtureTick&&tick.getAsLong()<deadline;}
+    public synchronized boolean active(){return token!=null&&(localAttendee||wall.getAsLong()<expiry)&&tick.getAsLong()>=fixtureTick&&tick.getAsLong()<deadline;}
     public String client(){return client;}public String actor(){return actor;}public String org(){return org;}public String event(){return event;}
     public String device(){return device;}public boolean lane(String name){return lanes.contains(name);}
     public byte[] badgeKey(){return badge==null?null:badge.clone();}
@@ -121,6 +214,17 @@ public final class AccountConnection implements AutoCloseable {
     synchronized Map<String,Object> provider(String lane,String path,byte[] body)throws IOException{
         if(!active()||!lanes.contains(lane)||path==null||!path.startsWith("/")||path.startsWith("//")||path.length()>512||
             !path.matches("/[a-zA-Z0-9_./-]+"))throw new IOException("Provider route unavailable.");
+        if(localAttendee){
+            String scope="/v1/orgs/"+org+"/events/"+event;
+            if(!"android-attendee".equals(lane))throw new IOException("Local attendee scope only.");
+            if(body==null&&path.equals("/public"+scope+"/catalog"))
+                return request("/connection/v1/public/provider/android-attendee"+path,null,null,200);
+            String base="/android-attendee"+scope+"/registration/";
+            if(body==null||!path.startsWith(base)||!path.substring(base.length()).matches(
+                "profile-current|profile-create|history|reserve|cart-create|cart-add|cart-remove|checkout|test-payment|badge-issue|order-lines|receipt"))
+                throw new IOException("Exact local attendee registration command required.");
+            return call("local-account/registration/"+path.substring(base.length()),token,body);
+        }
         return call("provider/"+lane+path,token,body);
     }
     synchronized byte[] publicBytes(String lane,String path,String type,int max)throws IOException{
@@ -138,28 +242,33 @@ public final class AccountConnection implements AutoCloseable {
             }
         }finally{c.disconnect();}
     }
+    private Map<String,Object> call(String route,String proof,byte[] body)throws IOException{return call(route,proof,body,200);}
+    private Map<String,Object> call(String route,String proof,byte[] body,int expected)throws IOException{
+        return request("/connection/v1/"+client+"/"+route,proof,body,expected);
+    }
     @SuppressWarnings("unchecked")
-    private Map<String,Object> call(String route,String proof,byte[] body)throws IOException{
-        HttpsURLConnection c=(HttpsURLConnection)origin.resolve("/connection/v1/"+client+"/"+route).toURL().openConnection(Proxy.NO_PROXY);
-        c.setSSLSocketFactory(new AccountTls13(tls.getSocketFactory()));c.setInstanceFollowRedirects(false);
-        c.setConnectTimeout(3000);c.setReadTimeout(5000);c.setUseCaches(false);c.setRequestProperty("Accept","application/json");
-        if(proof!=null)c.setRequestProperty("Authorization","Bearer "+proof);
+    private Map<String,Object> request(String path,String proof,byte[] body,int expected)throws IOException{
+        HttpsURLConnection c=null;
         try{
+            c=(HttpsURLConnection)origin.resolve(path).toURL().openConnection(Proxy.NO_PROXY);
+            c.setSSLSocketFactory(new AccountTls13(tls.getSocketFactory()));c.setInstanceFollowRedirects(false);
+            c.setConnectTimeout(3000);c.setReadTimeout(5000);c.setUseCaches(false);c.setRequestProperty("Accept","application/json");
+            if(proof!=null)c.setRequestProperty("Authorization","Bearer "+proof);
             if(body!=null){c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");c.setFixedLengthStreamingMode(body.length);
                 try(OutputStream out=c.getOutputStream()){out.write(body);}
             }else c.setRequestMethod("GET");
-            if(c.getResponseCode()!=200||!"application/json".equals(c.getContentType()))throw new IOException("Verified account request denied.");
+            if(c.getResponseCode()!=expected||!"application/json".equals(c.getContentType()))throw new IOException("Verified account request denied.");
             try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
                 byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1){if(out.size()+n>262144)throw new IOException("Response too large.");out.write(buf,0,n);}
                 Object parsed=Json.parse(out.toByteArray());if(!(parsed instanceof Map))throw new IOException("Invalid response.");
                 return (Map<String,Object>)parsed;
             }
         }catch(IllegalArgumentException invalid){throw new IOException("Invalid connection response.",invalid);}
-        finally{c.disconnect();if(body!=null)java.util.Arrays.fill(body,(byte)0);}
+        finally{if(c!=null)c.disconnect();if(body!=null)java.util.Arrays.fill(body,(byte)0);}
     }
-    private synchronized void clear(){token=null;actor=null;deadline=expiry=0;fixtureEpoch=fixtureTick=0;badge=null;lanes=Collections.emptySet();}
+    private synchronized void clear(){token=null;actor=null;handle=null;deadline=expiry=0;fixtureEpoch=fixtureTick=0;badge=null;lanes=Collections.emptySet();}
     @Override public synchronized void close(){
-        String current=token;clear();if(current!=null)try{call("logout",current,CanonicalRequest.encode(Collections.<String,Object>emptyMap()));}
+        String current=token;clear();if(current!=null)try{call(localAttendee?"local-account/logout":"logout",current,CanonicalRequest.encode(Collections.<String,Object>emptyMap()));}
         catch(IOException unavailable){/* Local access is cleared, bounded server expiry remains. */}
     }
 }

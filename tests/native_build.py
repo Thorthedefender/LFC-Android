@@ -15,10 +15,10 @@ def run(candidate,sdk):
         assert h==h2 and a.read_bytes()==b.read_bytes()
         subprocess.run([str(tools/"zipalign"),"-c","4",str(a)],check=True,timeout=15)
         output=subprocess.check_output([str(tools/"aapt2"),"dump","badging",str(a)],text=True,timeout=15)
-        assert "package: name='lfc.android'" in output and "minSdkVersion:'26'" in output
+        assert "package: name='lfc.android'" in output and "versionCode='26'" in output and "minSdkVersion:'26'" in output
         assert "targetSdkVersion:'35'" in output and "android.permission.INTERNET" in output and "android.permission.CAMERA" in output
         with ZipFile(a) as archive:
-            assert b"BenchProfilePicker" in archive.read("classes.dex") and b"RuntimeBench" in archive.read("classes.dex") and b"AttendeeSections" in archive.read("classes.dex") and b"finishOrder" in archive.read("classes.dex") and b"StaffShifts" in archive.read("classes.dex")
+            assert b"LocalAttendeeSetup" in archive.read("classes.dex") and b"loginLocalAttendee" in archive.read("classes.dex") and b"BenchProfilePicker" in archive.read("classes.dex") and b"RuntimeBench" in archive.read("classes.dex") and b"AttendeeSections" in archive.read("classes.dex") and b"finishOrder" in archive.read("classes.dex") and b"StaffShifts" in archive.read("classes.dex")
             assert archive.read("classes.dex").startswith(b"dex\n") and b"Project Nayuki" in archive.read("assets/third-party-qr-license.txt") and b"Apache License" in archive.read("assets/third-party-zxing-license.txt")
             assert not any(n.startswith("META-INF/") for n in archive.namelist())
         cert,key=root/"cert.pem",root/"key.pem"
