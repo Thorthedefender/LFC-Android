@@ -48,9 +48,9 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
     verify_update_sources(ROOT)
     verify_bench_source(ROOT)
     local=json.loads((ROOT/"config/local-attendee-account-pin.json").read_text())
-    if (local!={"schema_version":1,"profile":"synthetic-test","foundation_host_commit":"34a7fbf43bd3c1e543a04839cd68f2b34939bc1e",
+    if (local!={"schema_version":1,"profile":"synthetic-test","foundation_host_commit":"e43742e063360dc45482af28379d110452851fca",
                "foundation_gateway_source":"scripts/native_bench/local_attendee_gateway.py","foundation_gateway_sha256":"446ed987efa37e2dd2a3785d70e488084b3c6d6f670ec5efd0a65392b011fe8d",
-               "reg_version":"0.1.0-dev.30","reg_commit":"7fbb1263d49a0fa1e6779ca6abef9ae635e79d28","reg_sha256":"ef6d6b39f4c373c7c136a0007e4793b250b05b004c7a6f4354f1e22eb406c91d",
+               "reg_version":"0.1.0-dev.31","reg_commit":"98fc31446c0d009ccd09214dfa4c2d4bb597bbbc","reg_sha256":"e66a2da3dbc8cfa0880ad54db241789b1c080fdbee873f660ab1cc1a0231d147",
                "reg_credential_contract_sha256":"b3509f68aae94a8aab9e35b6a2bea8812116c63bc160090b0b2ec1d16d206873","client":"android-attendee",
                "prefix":"/connection/v1/android-attendee/local-account/","max_fixture_seconds":900,"persistent_bearer":False,"production_authorized":False}):
         raise ValueError("Exact reviewed native attendee account gateway contract required")
