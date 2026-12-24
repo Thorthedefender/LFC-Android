@@ -46,8 +46,15 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
     artifacts=verify_pin(candidate.absolute(),pin)
     verify_update_sources(ROOT)
     verify_bench_source(ROOT)
+    local=json.loads((ROOT/"config/local-attendee-account-pin.json").read_text())
+    if (local!={"schema_version":1,"profile":"synthetic-test","foundation_host_commit":"34a7fbf43bd3c1e543a04839cd68f2b34939bc1e",
+               "foundation_gateway_source":"scripts/native_bench/local_attendee_gateway.py","foundation_gateway_sha256":"446ed987efa37e2dd2a3785d70e488084b3c6d6f670ec5efd0a65392b011fe8d",
+               "reg_version":"0.1.0-dev.30","reg_commit":"7fbb1263d49a0fa1e6779ca6abef9ae635e79d28","reg_sha256":"ef6d6b39f4c373c7c136a0007e4793b250b05b004c7a6f4354f1e22eb406c91d",
+               "reg_credential_contract_sha256":"b3509f68aae94a8aab9e35b6a2bea8812116c63bc160090b0b2ec1d16d206873","client":"android-attendee",
+               "prefix":"/connection/v1/android-attendee/local-account/","max_fixture_seconds":900,"persistent_bearer":False,"production_authorized":False}):
+        raise ValueError("Exact reviewed native attendee account gateway contract required")
     out=out.absolute();out.mkdir(parents=True,exist_ok=True)
-    target=out/("lfc-android-0.1.0-dev.25-unsigned.apk" if mode=="apk" else "lfc-android-portable-0.1.0-dev.25.jar")
+    target=out/("lfc-android-0.1.0-dev.26-unsigned.apk" if mode=="apk" else "lfc-android-portable-0.1.0-dev.26.jar")
     if target.exists():raise ValueError("Use empty output directory")
     with tempfile.TemporaryDirectory(prefix="lfc-android-build-") as temp:
         work=Path(temp);upstream=work/"lfc/presentation/PublicView.java";upstream.parent.mkdir(parents=True)
@@ -93,7 +100,7 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
                 raise ValueError("Required Android SDK build tool unavailable: "+name)
             if not android_jar.is_file() or not (tools/"core-lambda-stubs.jar").is_file():raise ValueError("Exact Android API 35 and lambda stub unavailable")
             subprocess.run([*java_compiler(),"-source","8","-target","8","-bootclasspath",os.pathsep.join((str(tools/"core-lambda-stubs.jar"),str(android_jar))),"-d",str(classes),*(str(p) for p in qrfiles)],check=True,timeout=120)
-            sources.extend(str(ROOT/"src/main/java/lfc/android"/name) for name in ("MainActivity.java","RuntimeBench.java","BenchProfilePicker.java","AccountSetup.java","PairingScanActivity.java"))
+            sources.extend(str(ROOT/"src/main/java/lfc/android"/name) for name in ("MainActivity.java","RuntimeBench.java","BenchProfilePicker.java","AccountSetup.java","LocalAttendeeSetup.java","PairingScanActivity.java"))
             update_config=work/"FixtureUpdateConfig.java";update_config.write_text(java_source(test_update,"lfc.android","attendee-staff-android"));sources.append(str(update_config))
             config=work/"FixtureFeedConfig.java"
             args=None

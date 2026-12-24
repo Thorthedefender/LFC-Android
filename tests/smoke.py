@@ -16,7 +16,7 @@ def run(candidate):
         with ZipFile(a) as z:assert b"Project Nayuki" in z.read("META-INF/LICENSE-NAYUKI.txt")
         main=["java","-cp",str(a),"lfc.android.PortableMain"]
         info=json.loads(subprocess.check_output([*main,"test"],text=True,timeout=10))
-        assert info=={"service":"LFC-Android","version":"0.1.0-dev.22","foundation_version":"0.1.0-dev.18","profile":"test","audience":"public-only","authenticated":False,"network":"disabled"}
+        assert info=={"service":"LFC-Android","version":"0.1.0-dev.26","foundation_version":"0.1.0-dev.18","profile":"test","audience":"public-only","authenticated":False,"network":"disabled"}
         assert subprocess.run([*main,"production"],capture_output=True,timeout=10).returncode==2
         classes=root/"test-classes";classes.mkdir()
         subprocess.run([*java_compiler(),"-source","8","-target","8","-Xlint:all,-options","-Werror","-cp",str(a),
@@ -31,7 +31,8 @@ def run(candidate):
         assert app.get(android+"allowBackup")=="false" and app.get(android+"usesCleartextTraffic")=="false"
         protected={a.get(android+"name"):a.get(android+"exported") for a in app.findall("activity")};assert protected[".AttendeeActivity"]==protected[".StaffActivity"]=="false"
         bad=root/"bad";shutil.copytree(candidate,bad)
-        with next(bad.glob("*-shared.zip")).open("ab") as stream:stream.write(b"tampered")
+        pin=json.loads((ROOT/"config/foundation-pin.json").read_text())
+        with (bad/pin["artifacts"][1]["name"]).open("ab") as stream:stream.write(b"tampered")
         try:build(bad,root/"invalid","portable")
         except ValueError:pass
         else:raise AssertionError("Tamper not rejected")

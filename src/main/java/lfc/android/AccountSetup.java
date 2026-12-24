@@ -21,7 +21,10 @@ final class AccountSetup {
     private AccountSetup(){}
     private static final AtomicInteger generation=new AtomicInteger();
     static void cancel(){generation.incrementAndGet();}
+    static int begin(){return generation.incrementAndGet();}
+    static boolean current(int request){return request==generation.get();}
     static void open(Activity activity,Runnable ready){
+        cancel();
         SharedPreferences prefs=activity.getSharedPreferences("lfc-verified-server",Context.MODE_PRIVATE);
         LinearLayout panel=new LinearLayout(activity);panel.setOrientation(LinearLayout.VERTICAL);
         Spinner role=new Spinner(activity);role.setContentDescription("Account realm");

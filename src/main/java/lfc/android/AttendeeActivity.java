@@ -38,7 +38,7 @@ public final class AttendeeActivity extends Activity {
     private EditText proof,name,quantity,discount;
     private Spinner tiers;
     private TextView status,account,reviewText;
-    private Button connect,create,catalog,prepare,pay,newOrder,exit;
+    private Button connect,create,catalog,prepare,pay,newOrder,exit,changePassword;
     private AttendeeFlow.Review review;
     private String pendingTier,pendingDiscount; private int pendingQuantity;
     private AlertDialog confirmation;
@@ -66,12 +66,14 @@ public final class AttendeeActivity extends Activity {
         content.setPadding(dp(16),dp(16),dp(16),dp(16));content.setSaveEnabled(false);
         content.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         TextView title=label("Attendee registration — TEST ONLY",22);if(android.os.Build.VERSION.SDK_INT>=28)title.setAccessibilityHeading(true);
-        sections=new AttendeeSections(this,content);sections.login.addView(label("Synthetic test proof and test payment only. No card details or real money. Leaving this screen signs out.",16));
+        sections=new AttendeeSections(this,content);sections.login.addView(label(RuntimeBench.localAttendeeSelected()?
+            "Verified synthetic attendee account. No real money or payment details. Leaving signs out.":
+            "Synthetic test proof and test payment only. No card details or real money. Leaving this screen signs out.",16));
         proof=input("Synthetic attendee proof",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD,4096);
         if(RuntimeBench.accountSelected())proof.setVisibility(View.GONE);
         connect=button(RuntimeBench.accountSelected()?"Open attendee workspace":"Connect verified test account");account=label("",16);
         name=input("Synthetic display name",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_WORDS,100);
-        create=button("Create test attendee profile");catalog=button("Load current ticket catalog");
+        create=button("Create test attendee profile");changePassword=button("Change test account passphrase");catalog=button("Load current ticket catalog");
         tiers=new Spinner(this);tiers.setSaveEnabled(false);tiers.setContentDescription("Available ticket tiers");
         quantity=input("Ticket quantity (1–10)",InputType.TYPE_CLASS_NUMBER,2);quantity.setText("1");
         discount=input("Optional test discount",InputType.TYPE_CLASS_TEXT,32);
@@ -80,13 +82,14 @@ public final class AttendeeActivity extends Activity {
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         exit=button("Sign out and return to public information");
         for(View v:new View[]{proof,connect})sections.login.addView(v);
-        for(View v:new View[]{account,name,create})sections.account.addView(v);
+        for(View v:new View[]{account,name,create,changePassword})sections.account.addView(v);
         sections.tickets.addView(label("Select a current ticket tier, then review the exact owning amount before any test payment.",16));
         for(View v:new View[]{catalog,tiers,quantity,discount,prepare,reviewText,pay,newOrder})sections.tickets.addView(v);
         wallet=new AttendeeWalletView(this,sections.wallet);content.addView(exit);
         sections.onSelection(new AttendeeSections.Selection(){public void choose(int section){selectSection(section);}});
         connect.setOnClickListener(new View.OnClickListener(){public void onClick(View v){connect();}});
         create.setOnClickListener(new View.OnClickListener(){public void onClick(View v){register();}});
+        changePassword.setOnClickListener(v->changePassword());
         catalog.setOnClickListener(new View.OnClickListener(){public void onClick(View v){catalog();}});
         prepare.setOnClickListener(new View.OnClickListener(){public void onClick(View v){prepare();}});
         pay.setOnClickListener(new View.OnClickListener(){public void onClick(View v){promptPayment();}});
@@ -100,6 +103,7 @@ public final class AttendeeActivity extends Activity {
         LinearLayout page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);
         LinearLayout header=new LinearLayout(this);header.setOrientation(LinearLayout.VERTICAL);header.setPadding(dp(16),dp(12),dp(16),dp(8));header.addView(title);header.addView(status);
         page.addView(header);scroll.addView(content);page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));setContentView(page);controls();expiryWatch.postDelayed(checkExpiry,1000);
+        if(RuntimeBench.localAttendeeSelected())connect();
     }
     private int dp(int n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
     private TextView label(String text,int size){TextView v=new TextView(this);v.setText(text);v.setTextSize(size);v.setSaveEnabled(false);return v;}
@@ -118,6 +122,7 @@ public final class AttendeeActivity extends Activity {
         boolean idle=active&&!busy;
         connect.setEnabled(idle&&!connected);proof.setEnabled(idle&&!connected);
         name.setEnabled(idle&&connected&&!registered);create.setEnabled(idle&&connected&&!registered);
+        boolean local=RuntimeBench.localAttendeeSelected();changePassword.setVisibility(local?View.VISIBLE:View.GONE);changePassword.setEnabled(idle&&connected&&local);
         catalog.setEnabled(idle&&registered&&!selectionLocked);tiers.setEnabled(idle&&registered&&!selectionLocked);
         quantity.setEnabled(idle&&registered&&!selectionLocked);discount.setEnabled(idle&&registered&&!selectionLocked);
         prepare.setEnabled(idle&&registered&&!terminal&&review==null&&(selectionLocked||tiers.getSelectedItem()!=null));
@@ -153,6 +158,7 @@ public final class AttendeeActivity extends Activity {
     }
     private void renderAccount(AttendeeFlow.Account a){
         connected=true;registered=a.registered;account.setText(a.registered?"Signed in as: "+a.name+"\nRegistration reference: "+a.attendeeId+"\nShow this reference to authorized registration desk staff.":"Verified test account; create an attendee profile.");
+        String handle=RuntimeBench.localAttendeeHandle();if(!handle.isEmpty())account.setText("Account: "+handle+"\n"+account.getText());
         name.setVisibility(registered?View.GONE:View.VISIBLE);create.setVisibility(registered?View.GONE:View.VISIBLE);
         if(registered){name.setText("");status.setText("Account verified. Choose Tickets or Wallet.");}
         else status.setText("Create your synthetic attendee profile to continue.");
@@ -179,6 +185,36 @@ public final class AttendeeActivity extends Activity {
         final String value=name.getText().toString();
         run(new Task<AttendeeFlow.Account>(){public AttendeeFlow.Account run()throws Exception{return flow.register(value);}},
             new Done<AttendeeFlow.Account>(){public void accept(AttendeeFlow.Account a){renderAccount(a);}});
+    }
+    private void changePassword(){
+        if(!active||busy||!connected||!RuntimeBench.localAttendeeSelected())return;
+        LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setSaveEnabled(false);
+        panel.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        EditText current=LocalAttendeeSetup.secretField(this,panel,"Current synthetic passphrase");
+        EditText next=LocalAttendeeSetup.secretField(this,panel,"New synthetic passphrase");
+        EditText repeat=LocalAttendeeSetup.secretField(this,panel,"Repeat new passphrase");
+        TextView message=label("Changing your test passphrase signs out every attendee session. Orders remain owned by this account.",14);panel.addView(message);
+        confirmation=new AlertDialog.Builder(this).setTitle("Change test passphrase").setView(panel)
+            .setNegativeButton("Cancel",null).setPositiveButton("Change and sign out",null).create();
+        confirmation.setOnDismissListener(d->{current.setText("");next.setText("");repeat.setText("");});
+        confirmation.show();confirmation.getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE,WindowManager.LayoutParams.FLAG_SECURE);
+        confirmation.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            char[] old=LocalAttendeeSetup.copy(current),fresh=LocalAttendeeSetup.copy(next),check=LocalAttendeeSetup.copy(repeat);
+            boolean valid=old.length>=15&&fresh.length>=15&&java.util.Arrays.equals(fresh,check)&&!java.util.Arrays.equals(old,fresh);
+            java.util.Arrays.fill(check,'\0');
+            if(!valid){java.util.Arrays.fill(old,'\0');java.util.Arrays.fill(fresh,'\0');message.setText("Use a different new passphrase of at least 15 characters and repeat it exactly.");return;}
+            confirmation.dismiss();busy=true;controls();status.setText("Changing the verified synthetic attendee passphrase…");
+            worker.execute(()->{
+                boolean success=false;
+                try{if(active){RuntimeBench.changeAttendeePassword(old,fresh);success=true;}}catch(Exception denied){}
+                finally{java.util.Arrays.fill(old,'\0');java.util.Arrays.fill(fresh,'\0');}
+                final boolean changed=success;runOnUiThread(()->{
+                    if(!active)return;
+                    android.widget.Toast.makeText(this,changed?"Passphrase changed. Sign in again.":"Change not confirmed. Sign in again to verify the current passphrase.",android.widget.Toast.LENGTH_LONG).show();
+                    leave();finish();
+                });
+            });
+        });
     }
     private void catalog(){
         run(new Task<List<AttendeeFlow.Tier>>(){public List<AttendeeFlow.Tier> run()throws Exception{return flow.catalog();}},
