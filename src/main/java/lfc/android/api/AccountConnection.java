@@ -98,7 +98,7 @@ public final class AccountConnection implements AutoCloseable {
             success=true;return c;
         } finally {if(password!=null)java.util.Arrays.fill(password,'\0');if(!success&&c!=null)c.close();}
     }
-    private static String passphrase(char[] value){
+    static String passphrase(char[] value){
         if(value==null||value.length<15||value.length>256)throw new IllegalArgumentException("Use a synthetic passphrase of 15–128 characters.");
         String password=new String(value);
         String normalized=java.text.Normalizer.normalize(password,java.text.Normalizer.Form.NFC);
@@ -141,6 +141,10 @@ public final class AccountConnection implements AutoCloseable {
             if(!a.equals(actor)||!h.equals(handle)||limit!=expiry||!java.util.Arrays.equals(b,badge)||t<fixtureTick||
                 epoch<fixtureEpoch||Math.abs(epoch-(fixtureEpoch+(t-fixtureTick)/1000))>5)
                 throw new IOException("Attendee account scope changed.");
+            // An authenticated fresh owning context can advance the bounded
+            // fixture sample, never roll it back or extend local access.
+            long projected=fixtureEpoch+(t-fixtureTick)/1000;
+            if(epoch>projected){fixtureEpoch=epoch;fixtureTick=t;}
             deadline=Math.min(deadline,t+remaining*1000);
         }
     }
@@ -210,7 +214,7 @@ public final class AccountConnection implements AutoCloseable {
     public String client(){return client;}public String actor(){return actor;}public String org(){return org;}public String event(){return event;}
     public String device(){return device;}public boolean lane(String name){return lanes.contains(name);}
     public byte[] badgeKey(){return badge==null?null:badge.clone();}
-    public long fixtureClock(){if(!active())throw new IllegalStateException("Account connection expired.");return fixtureEpoch+(tick.getAsLong()-fixtureTick)/1000;}
+    public synchronized long fixtureClock(){if(!active())throw new IllegalStateException("Account connection expired.");return fixtureEpoch+(tick.getAsLong()-fixtureTick)/1000;}
     synchronized Map<String,Object> provider(String lane,String path,byte[] body)throws IOException{
         if(!active()||!lanes.contains(lane)||path==null||!path.startsWith("/")||path.startsWith("//")||path.length()>512||
             !path.matches("/[a-zA-Z0-9_./-]+"))throw new IOException("Provider route unavailable.");
@@ -223,7 +227,14 @@ public final class AccountConnection implements AutoCloseable {
             if(body==null||!path.startsWith(base)||!path.substring(base.length()).matches(
                 "profile-current|profile-create|history|reserve|cart-create|cart-add|cart-remove|checkout|test-payment|badge-issue|order-lines|receipt"))
                 throw new IOException("Exact local attendee registration command required.");
-            return call("local-account/registration/"+path.substring(base.length()),token,body);
+            String command=path.substring(base.length());
+            Map<String,Object> response=call("local-account/registration/"+command,token,body);
+            // Issue may cross a provider whole-second boundary. Re-sample
+            // the authenticated, same-account clock after this exact owning
+            // operation, before the strict badge verifier sees the credential.
+            // Cached or arbitrary credentials get no acceptance tolerance.
+            if("badge-issue".equals(command))verifyLocalAccount();
+            return response;
         }
         return call("provider/"+lane+path,token,body);
     }
@@ -241,6 +252,19 @@ public final class AccountConnection implements AutoCloseable {
                 return out.toByteArray();
             }
         }finally{c.disconnect();}
+    }
+    /** Transport only; local Staff proofs cannot enter the paired RuntimeBench lanes. */
+    static AccountConnection localStaffTransport(String endpoint,String pin,LongSupplier wall,LongSupplier tick)throws Exception{
+        return new AccountConnection(endpoint,pin,"android-staff",wall,tick,false);
+    }
+    synchronized Map<String,Object> localStaffRequest(String route,String proof,byte[] body)throws IOException{
+        if(!"android-staff".equals(client)||token!=null||
+           !route.matches("status|login|account|logout|change-password|console/session-info|console/shifts|console/shift-apply")||
+           ("status".equals(route)!=(body==null))||
+           (("status".equals(route)||"login".equals(route))!=(proof==null))||
+           (proof!=null&&!proof.matches("[A-Za-z0-9_-]{43}")))
+            throw new IOException("Exact native Staff lane required.");
+        return call("local-account/"+route,proof,body);
     }
     private Map<String,Object> call(String route,String proof,byte[] body)throws IOException{return call(route,proof,body,200);}
     private Map<String,Object> call(String route,String proof,byte[] body,int expected)throws IOException{

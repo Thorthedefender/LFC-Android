@@ -74,6 +74,7 @@ public final class MainActivity extends Activity {
         connectionStatus=label(16);connectionStatus.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
         Button accountConnect=button("Pair staff or legacy test account");accountConnect.setOnClickListener(v->AccountSetup.open(MainActivity.this,()->{refreshConnection();render();}));
         Button localAttendee=button("Attendee account • Sign in or create");localAttendee.setOnClickListener(v->openLocalAttendee());
+        Button localStaff=button("Staff account • Sign in with authenticator");localStaff.setOnClickListener(v->{AccountSetup.cancel();startActivity(new android.content.Intent(MainActivity.this,LocalStaffActivity.class));});
         Button scanPair=button("Scan test pairing QR");scanPair.setOnClickListener(v->{AccountSetup.cancel();startActivity(new android.content.Intent(MainActivity.this,PairingScanActivity.class));});
         profileButton=button("Import private test bench profile");profileButton.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){AccountSetup.cancel();BenchProfilePicker.open(MainActivity.this);}});
         clearProfile=button("Disconnect test connection");clearProfile.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){AccountSetup.cancel();RuntimeBench.clear();refreshConnection();render();}});
@@ -87,7 +88,7 @@ public final class MainActivity extends Activity {
             if(checkSelfPermission(android.Manifest.permission.CAMERA)==android.content.pm.PackageManager.PERMISSION_GRANTED)openStaffCamera();
             else requestPermissions(new String[]{android.Manifest.permission.CAMERA},STAFF_CAMERA);
         }});
-        content.addView(connectionHeading);content.addView(connectionStatus);content.addView(localAttendee);content.addView(scanPair);content.addView(accountConnect);content.addView(profileButton);content.addView(clearProfile);
+        content.addView(connectionHeading);content.addView(connectionStatus);content.addView(localAttendee);content.addView(localStaff);content.addView(scanPair);content.addView(accountConnect);content.addView(profileButton);content.addView(clearProfile);
         content.addView(attendeeButton);content.addView(staffButton);content.addView(cameraButton);
         refreshConnection();
         updateButton=button("Check signed app update offer");
