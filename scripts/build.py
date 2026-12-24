@@ -16,6 +16,7 @@ from update_fixture import java_source
 from update_source_pin import verify_update_sources
 from bench_source_pin import verify_bench_source
 from local_staff_source_pin import verify_local_staff_pin
+from local_recovery_source_pin import verify_local_recovery_pin
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -55,8 +56,9 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
                "prefix":"/connection/v1/android-attendee/local-account/","max_fixture_seconds":900,"persistent_bearer":False,"production_authorized":False}):
         raise ValueError("Exact reviewed native attendee account gateway contract required")
     verify_local_staff_pin(ROOT)
+    verify_local_recovery_pin(ROOT)
     out=out.absolute();out.mkdir(parents=True,exist_ok=True)
-    target=out/("lfc-android-0.1.0-dev.27-unsigned.apk" if mode=="apk" else "lfc-android-portable-0.1.0-dev.27.jar")
+    target=out/("lfc-android-0.1.0-dev.28-unsigned.apk" if mode=="apk" else "lfc-android-portable-0.1.0-dev.28.jar")
     if target.exists():raise ValueError("Use empty output directory")
     with tempfile.TemporaryDirectory(prefix="lfc-android-build-") as temp:
         work=Path(temp);upstream=work/"lfc/presentation/PublicView.java";upstream.parent.mkdir(parents=True)
@@ -119,7 +121,7 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
             expression="null" if args is None else "new PublicFeed("+",".join(json.dumps(a) for a in args)+")"
             config.write_text("package lfc.android; final class FixtureFeedConfig { static PublicFeed open() throws Exception { return "+expression+"; } }")
             sources.append(str(config))
-            sources.extend(str(ROOT/"src/main/java/lfc/android"/name) for name in ("AttendeeActivity.java","AttendeeSections.java","AttendeeWalletView.java","AndroidBadgeKey.java"))
+            sources.extend(str(ROOT/"src/main/java/lfc/android"/name) for name in ("AttendeeActivity.java","AttendeeRecoveryDisplay.java","AttendeeSections.java","AttendeeWalletView.java","AndroidBadgeKey.java"))
             attendee_config=work/"FixtureAttendeeConfig.java"
             attendee_args=None;badge_args=None
             if test_attendee is not None:

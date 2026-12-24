@@ -233,7 +233,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onPause(){
-        AccountSetup.cancel();
+        AccountSetup.cancel();LocalAttendeeSetup.closePending();
         if(application!=null&&!suspended){application.suspend();suspended=true;++generation;++updateGeneration;if(updatePending!=null)updatePending.cancel(true);if(updateResult!=null)updateResult.setText("No verified current test update offer.");}
         super.onPause();
     }
@@ -245,7 +245,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy(){
-        AccountSetup.cancel();
+        AccountSetup.cancel();LocalAttendeeSetup.closePending();
         ++generation;++updateGeneration;if(pending!=null)pending.cancel(true);if(updatePending!=null)updatePending.cancel(true);worker.shutdownNow();
         if(application!=null)application.close();
         super.onDestroy();

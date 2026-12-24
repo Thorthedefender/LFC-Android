@@ -166,6 +166,49 @@ public final class AccountConnection implements AutoCloseable {
             if(localAttendee)close();
         }
     }
+    private static final String RECOVERY_CONTRACT="b0c8e2685ca7263fb6ead6425b63d7decb73bf3c179ea60d0fb9754f1e0d9dbb";
+    private void recoveryStatus()throws IOException{
+        Map<String,Object> row=call("local-recovery/status",null,null);
+        Object raw=row.get("scope");
+        if(!localAttendee||row.size()!=6||!"synthetic-test".equals(row.get("profile"))||
+           !"android-attendee".equals(row.get("client"))||!"attendee".equals(row.get("realm"))||
+           !RECOVERY_CONTRACT.equals(row.get("contract_sha256"))||!Boolean.FALSE.equals(row.get("production_authorized"))||
+           !(raw instanceof Map))throw new IOException("Optional TEST attendee recovery unavailable.");
+        Map<?,?> scope=(Map<?,?>)raw;
+        if(scope.size()!=2||!org.equals(text(scope,"org"))||!event.equals(text(scope,"event")))
+            throw new IOException("Unexpected recovery scope.");
+    }
+    /** Returns a one-display code to explicit UI; never stored in the connection. Caller must wipe. */
+    public synchronized char[] issueLocalRecovery(char[] current)throws IOException{
+        try{
+            if(!localAttendee||!active())throw new IOException("Fresh attendee account required.");
+            verifyLocalAccount();recoveryStatus();
+            Map<String,Object> data=new LinkedHashMap<>();data.put("current_password",passphrase(current));
+            Map<String,Object> reply=call("local-recovery/issue",token,CanonicalRequest.encode(data,4096));
+            String code=text(reply,"recovery_code");long expiry=number(reply,"expires_at_epoch"),now=fixtureClock();
+            if(reply.size()!=3||!client.equals(reply.get("client"))||!code.matches("[A-Za-z0-9_-]{43}")||
+               expiry<=now||expiry-now>604805)throw new IOException("Unknown recovery issue outcome.");
+            return code.toCharArray();
+        }finally{if(current!=null)java.util.Arrays.fill(current,'\0');}
+    }
+    /** Exact TEST native recovery cannot use a browser/paired or Staff proof. No automatic retry. */
+    public static void recoverLocalAttendee(String endpoint,String pin,String handle,char[] code,char[] next,
+            LongSupplier wall,LongSupplier tick)throws Exception{
+        AccountConnection c=null;
+        try{
+            if(code==null||!new String(code).matches("[A-Za-z0-9_-]{43}"))throw new IllegalArgumentException("Exact one-use native recovery code required.");
+            c=new AccountConnection(endpoint,pin,"android-attendee",wall,tick,true);
+            c.localStatus();c.recoveryStatus();
+            Map<String,Object> fields=credentialFields(handle,next);
+            Map<String,Object> body=new LinkedHashMap<>();body.put("handle",fields.get("handle"));
+            body.put("new_password",fields.get("password"));body.put("recovery_code",new String(code));
+            Map<String,Object> reply=c.call("local-recovery/recover",null,CanonicalRequest.encode(body,4096));
+            if(reply.size()!=2||!"password-recovered".equals(reply.get("state"))||!Boolean.TRUE.equals(reply.get("login_required")))
+                throw new IOException("Recovery outcome unconfirmed.");
+        }finally{
+            if(code!=null)java.util.Arrays.fill(code,'\0');if(next!=null)java.util.Arrays.fill(next,'\0');if(c!=null)c.close();
+        }
+    }
     public static boolean pairingCode(String client,String code){
         if(code==null||!("android-attendee".equals(client)||"android-staff".equals(client)))return false;
         return code.matches("[A-Za-z0-9_-]{43}")||
@@ -282,6 +325,9 @@ public final class AccountConnection implements AutoCloseable {
                 try(OutputStream out=c.getOutputStream()){out.write(body);}
             }else c.setRequestMethod("GET");
             if(c.getResponseCode()!=expected||!"application/json".equals(c.getContentType()))throw new IOException("Verified account request denied.");
+            if(path.startsWith("/connection/v1/android-attendee/local-recovery/")&&
+               (!"no-store".equals(c.getHeaderField("Cache-Control"))||c.getHeaderField("Location")!=null||c.getHeaderField("Set-Cookie")!=null))
+                throw new IOException("Unexpected recovery response.");
             try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
                 byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1){if(out.size()+n>262144)throw new IOException("Response too large.");out.write(buf,0,n);}
                 Object parsed=Json.parse(out.toByteArray());if(!(parsed instanceof Map))throw new IOException("Invalid response.");
