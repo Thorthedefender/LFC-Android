@@ -28,6 +28,14 @@ final class RuntimeBench {
     static boolean accountSelected(){return account!=null;}
     static boolean localAttendeeSelected(){AccountConnection c=account;return c!=null&&c.active()&&c.localAttendee();}
     static String localAttendeeHandle(){AccountConnection c=account;return c==null?"":c.localHandle();}
+    static char[] issueAttendeeRecovery(char[] current)throws Exception{
+        AccountConnection c=account;
+        try{if(c==null||!c.localAttendee()||!c.active())throw new IllegalStateException("Fresh attendee account required.");
+            char[] result=c.issueLocalRecovery(current);
+            if(c!=account||!c.active()){java.util.Arrays.fill(result,'\0');throw new IllegalStateException("Account connection changed.");}
+            return result;
+        }finally{if(current!=null)java.util.Arrays.fill(current,'\0');}
+    }
     static void changeAttendeePassword(char[] current,char[] next)throws Exception{
         AccountConnection c=account;
         try {if(c==null||!c.localAttendee()||!c.active())throw new IllegalStateException("Fresh attendee account required.");c.changeLocalPassword(current,next);}

@@ -38,7 +38,7 @@ public final class AttendeeActivity extends Activity {
     private EditText proof,name,quantity,discount;
     private Spinner tiers;
     private TextView status,account,reviewText;
-    private Button connect,create,catalog,prepare,pay,newOrder,exit,changePassword;
+    private Button connect,create,catalog,prepare,pay,newOrder,exit,changePassword,recoveryCode;
     private AttendeeFlow.Review review;
     private String pendingTier,pendingDiscount; private int pendingQuantity;
     private AlertDialog confirmation;
@@ -73,7 +73,7 @@ public final class AttendeeActivity extends Activity {
         if(RuntimeBench.accountSelected())proof.setVisibility(View.GONE);
         connect=button(RuntimeBench.accountSelected()?"Open attendee workspace":"Connect verified test account");account=label("",16);
         name=input("Synthetic display name",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_WORDS,100);
-        create=button("Create test attendee profile");changePassword=button("Change test account passphrase");catalog=button("Load current ticket catalog");
+        create=button("Create test attendee profile");changePassword=button("Change test account passphrase");recoveryCode=button("Generate one-use recovery code (enabled TEST bench)");catalog=button("Load current ticket catalog");
         tiers=new Spinner(this);tiers.setSaveEnabled(false);tiers.setContentDescription("Available ticket tiers");
         quantity=input("Ticket quantity (1–10)",InputType.TYPE_CLASS_NUMBER,2);quantity.setText("1");
         discount=input("Optional test discount",InputType.TYPE_CLASS_TEXT,32);
@@ -82,7 +82,7 @@ public final class AttendeeActivity extends Activity {
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         exit=button("Sign out and return to public information");
         for(View v:new View[]{proof,connect})sections.login.addView(v);
-        for(View v:new View[]{account,name,create,changePassword})sections.account.addView(v);
+        for(View v:new View[]{account,name,create,changePassword,recoveryCode})sections.account.addView(v);
         sections.tickets.addView(label("Select a current ticket tier, then review the exact owning amount before any test payment.",16));
         for(View v:new View[]{catalog,tiers,quantity,discount,prepare,reviewText,pay,newOrder})sections.tickets.addView(v);
         wallet=new AttendeeWalletView(this,sections.wallet);content.addView(exit);
@@ -90,6 +90,7 @@ public final class AttendeeActivity extends Activity {
         connect.setOnClickListener(new View.OnClickListener(){public void onClick(View v){connect();}});
         create.setOnClickListener(new View.OnClickListener(){public void onClick(View v){register();}});
         changePassword.setOnClickListener(v->changePassword());
+        recoveryCode.setOnClickListener(v->issueRecovery());
         catalog.setOnClickListener(new View.OnClickListener(){public void onClick(View v){catalog();}});
         prepare.setOnClickListener(new View.OnClickListener(){public void onClick(View v){prepare();}});
         pay.setOnClickListener(new View.OnClickListener(){public void onClick(View v){promptPayment();}});
@@ -123,6 +124,7 @@ public final class AttendeeActivity extends Activity {
         connect.setEnabled(idle&&!connected);proof.setEnabled(idle&&!connected);
         name.setEnabled(idle&&connected&&!registered);create.setEnabled(idle&&connected&&!registered);
         boolean local=RuntimeBench.localAttendeeSelected();changePassword.setVisibility(local?View.VISIBLE:View.GONE);changePassword.setEnabled(idle&&connected&&local);
+        recoveryCode.setVisibility(local?View.VISIBLE:View.GONE);recoveryCode.setEnabled(idle&&connected&&local);
         catalog.setEnabled(idle&&registered&&!selectionLocked);tiers.setEnabled(idle&&registered&&!selectionLocked);
         quantity.setEnabled(idle&&registered&&!selectionLocked);discount.setEnabled(idle&&registered&&!selectionLocked);
         prepare.setEnabled(idle&&registered&&!terminal&&review==null&&(selectionLocked||tiers.getSelectedItem()!=null));
@@ -185,6 +187,35 @@ public final class AttendeeActivity extends Activity {
         final String value=name.getText().toString();
         run(new Task<AttendeeFlow.Account>(){public AttendeeFlow.Account run()throws Exception{return flow.register(value);}},
             new Done<AttendeeFlow.Account>(){public void accept(AttendeeFlow.Account a){renderAccount(a);}});
+    }
+    private void issueRecovery(){
+        if(!active||busy||!connected||!RuntimeBench.localAttendeeSelected())return;
+        LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setSaveEnabled(false);
+        panel.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        EditText current=LocalAttendeeSetup.secretField(this,panel,"Current synthetic passphrase");
+        TextView message=label("Creating a new code replaces any previous recovery code for this account.",14);panel.addView(message);
+        confirmation=new AlertDialog.Builder(this).setTitle("Generate recovery code").setView(panel)
+            .setNegativeButton("Cancel",null).setPositiveButton("Generate",null).create();
+        confirmation.setOnDismissListener(d->current.setText(""));
+        confirmation.show();confirmation.getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE,WindowManager.LayoutParams.FLAG_SECURE);
+        confirmation.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            char[] password=LocalAttendeeSetup.copy(current);
+            if(password.length<15){java.util.Arrays.fill(password,'\0');message.setText("Enter your current synthetic passphrase.");return;}
+            confirmation.dismiss();busy=true;controls();status.setText("Requesting a one-use recovery code…");
+            worker.execute(()->{
+                char[] code=null;
+                try{if(active)code=RuntimeBench.issueAttendeeRecovery(password);}catch(Exception denied){}
+                finally{java.util.Arrays.fill(password,'\0');}
+                final char[] issued=code;runOnUiThread(()->{
+                    if(!active||isDestroyed()||!RuntimeBench.localAttendeeSelected()){if(issued!=null)java.util.Arrays.fill(issued,'\0');return;}
+                    busy=false;controls();
+                    if(issued==null){status.setText("Recovery unavailable or unconfirmed. Check the approved bench and current passphrase. A prior code may have been replaced.");return;}
+                    status.setText("Recovery code issued. Save it privately.");
+                    try{confirmation=AttendeeRecoveryDisplay.show(this,issued);}
+                    catch(RuntimeException unavailable){java.util.Arrays.fill(issued,'\0');status.setText("Code display unavailable. Generate a replacement if needed.");}
+                });
+            });
+        });
     }
     private void changePassword(){
         if(!active||busy||!connected||!RuntimeBench.localAttendeeSelected())return;
