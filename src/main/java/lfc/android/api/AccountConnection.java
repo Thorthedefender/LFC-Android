@@ -309,6 +309,12 @@ public final class AccountConnection implements AutoCloseable {
             throw new IOException("Exact native Staff lane required.");
         return call("local-account/"+route,proof,body);
     }
+    synchronized Map<String,Object> localStaffRecoveryRequest(String route,String proof,byte[] body)throws IOException{
+        if(!"android-staff".equals(client)||token!=null||!route.matches("status|issue|recover")||
+            ("status".equals(route)!=(body==null))||("issue".equals(route)!=(proof!=null))||
+            (proof!=null&&!proof.matches("[A-Za-z0-9_-]{43}")))throw new IOException("Exact private Staff recovery lane required.");
+        return call("local-recovery/"+route,proof,body);
+    }
     private Map<String,Object> call(String route,String proof,byte[] body)throws IOException{return call(route,proof,body,200);}
     private Map<String,Object> call(String route,String proof,byte[] body,int expected)throws IOException{
         return request("/connection/v1/"+client+"/"+route,proof,body,expected);
@@ -325,7 +331,7 @@ public final class AccountConnection implements AutoCloseable {
                 try(OutputStream out=c.getOutputStream()){out.write(body);}
             }else c.setRequestMethod("GET");
             if(c.getResponseCode()!=expected||!"application/json".equals(c.getContentType()))throw new IOException("Verified account request denied.");
-            if(path.startsWith("/connection/v1/android-attendee/local-recovery/")&&
+            if((path.startsWith("/connection/v1/android-attendee/local-recovery/")||path.startsWith("/connection/v1/android-staff/local-recovery/"))&&
                (!"no-store".equals(c.getHeaderField("Cache-Control"))||c.getHeaderField("Location")!=null||c.getHeaderField("Set-Cookie")!=null))
                 throw new IOException("Unexpected recovery response.");
             try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){

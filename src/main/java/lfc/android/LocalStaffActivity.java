@@ -23,7 +23,8 @@ import lfc.android.api.StaffShifts;
 /** Staff local account workspace; deliberately separate from paired admission/HR. */
 public final class LocalStaffActivity extends Activity {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
-    private volatile boolean destroyed;
+    private volatile boolean destroyed,foreground;
+    private AlertDialog recoveryDialog;
     private boolean busy;
     private LocalStaffConnection session;
     private LinearLayout page,rows;
@@ -92,6 +93,11 @@ public final class LocalStaffActivity extends Activity {
                 });
             });
         });
+        button(page,"Recover using Android Staff code",()->{
+            endpoint=origin.getText().toString().trim();pin=fingerprint.getText().toString().trim();
+            handle=name.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
+            password.setText("");otp.setText("");recoverDialog(remember.isChecked());
+        });
         button(page,"Back to convention",this::finish);
     }
     private void workspace(String message){
@@ -103,6 +109,7 @@ public final class LocalStaffActivity extends Activity {
         page.addView(label("Your account",19));
         button(page,"Refresh account / shifts",this::refresh);
         button(page,"Change password",this::passwordDialog);
+        button(page,"Generate Staff recovery code (enabled TEST bench)",this::issueRecoveryDialog);
         button(page,"Sign out",()->end("Signed out locally. Sign in again with a fresh code."));
         page.addView(label("Volunteer shifts",19));
         rows=new LinearLayout(this);rows.setOrientation(LinearLayout.VERTICAL);page.addView(rows);
@@ -146,6 +153,75 @@ public final class LocalStaffActivity extends Activity {
             runOnUiThread(()->{if(!destroyed&&session==active){busy=false;status.setText(reply);}});
         });
     }
+    private LinearLayout recoveryPanel(){
+        LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);int pad=dp(16);
+        panel.setPadding(pad,0,pad,0);panel.setSaveEnabled(false);panel.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        return panel;
+    }
+    private void issueRecoveryDialog(){
+        if(session==null||!session.active())return;
+        LinearLayout panel=recoveryPanel();
+        EditText current=LocalAttendeeSetup.secretField(this,panel,"Current synthetic passphrase");
+        EditText authenticator=codeField(panel,"Fresh 6-digit authenticator code");
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Generate Staff recovery code")
+            .setMessage("A new code replaces older codes. Keep the same authenticator; the code alone cannot reset the password.")
+            .setView(panel).setNegativeButton("Cancel",null).setPositiveButton("Generate",null).create();
+        recoveryDialog=dialog;
+        dialog.setOnDismissListener(d->{if(recoveryDialog==dialog)recoveryDialog=null;current.setText("");authenticator.setText("");});
+        dialog.getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE,WindowManager.LayoutParams.FLAG_SECURE);dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            char[] pass=LocalAttendeeSetup.copy(current),mfa=LocalAttendeeSetup.copy(authenticator);
+            if(pass.length<15||mfa.length!=6){Arrays.fill(pass,'\0');Arrays.fill(mfa,'\0');authenticator.setError("Enter your current passphrase and fresh authenticator.");return;}
+            final LocalStaffConnection active=session;dialog.dismiss();busy=true;status.setText("Requesting a one-use Staff recovery code…");
+            worker.execute(()->{
+                char[] result=null;
+                try{if(active!=null&&!destroyed)result=active.issueRecovery(pass,mfa);}catch(Exception denied){}
+                finally{Arrays.fill(pass,'\0');Arrays.fill(mfa,'\0');}
+                final char[] code=result;
+                runOnUiThread(()->{
+                    if(destroyed||session!=active||!foreground){if(code!=null)Arrays.fill(code,'\0');if(!destroyed&&session==active){busy=false;status.setText("Code not displayed. Generate a replacement when ready.");}return;}
+                    busy=false;
+                    if(code==null){status.setText("Recovery unavailable or unconfirmed. Check the approved bench, current password and fresh authenticator.");return;}
+                    status.setText("Staff recovery code issued. Save it privately.");
+                    try{recoveryDialog=AttendeeRecoveryDisplay.showStaff(this,code);}
+                    catch(RuntimeException unavailable){Arrays.fill(code,'\0');status.setText("Code display unavailable. Generate a replacement if needed.");}
+                });
+            });
+        });
+    }
+    private void recoverDialog(boolean remember){
+        LinearLayout panel=recoveryPanel();
+        EditText saved=LocalAttendeeSetup.secretField(this,panel,"Saved Android Staff recovery code");
+        EditText next=LocalAttendeeSetup.secretField(this,panel,"New synthetic passphrase");
+        EditText repeat=LocalAttendeeSetup.secretField(this,panel,"Repeat new passphrase");
+        EditText authenticator=codeField(panel,"Fresh 6-digit existing authenticator code");
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Recover invited Staff account")
+            .setMessage("Use the saved Android Staff code and your existing authenticator. Recovery changes the password only and revokes every Staff session.")
+            .setView(panel).setNegativeButton("Cancel",null).setPositiveButton("Recover",null).create();
+        recoveryDialog=dialog;
+        dialog.setOnDismissListener(d->{if(recoveryDialog==dialog)recoveryDialog=null;saved.setText("");next.setText("");repeat.setText("");authenticator.setText("");});
+        dialog.getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE,WindowManager.LayoutParams.FLAG_SECURE);dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            char[] code=LocalAttendeeSetup.copy(saved),pass=LocalAttendeeSetup.copy(next),check=LocalAttendeeSetup.copy(repeat),mfa=LocalAttendeeSetup.copy(authenticator);
+            boolean valid=code.length==43&&new String(code).matches("[A-Za-z0-9_-]{43}")&&pass.length>=15&&Arrays.equals(pass,check)&&mfa.length==6;
+            Arrays.fill(check,'\0');
+            if(!valid){Arrays.fill(code,'\0');Arrays.fill(pass,'\0');Arrays.fill(mfa,'\0');next.setError("Enter the saved code, matching new passphrases and fresh authenticator.");return;}
+            final String ep=endpoint,fp=pin,name=handle;dialog.dismiss();busy=true;status.setText("Recovering the verified Staff account…");
+            worker.execute(()->{
+                boolean recovered=false;
+                try{if(!destroyed){LocalStaffConnection.recover(ep,fp,name,code,pass,mfa,()->System.currentTimeMillis()/1000L,SystemClock::elapsedRealtime);recovered=true;}}
+                catch(Exception denied){}
+                finally{Arrays.fill(code,'\0');Arrays.fill(pass,'\0');Arrays.fill(mfa,'\0');}
+                final boolean success=recovered;runOnUiThread(()->{
+                    if(destroyed)return;
+                    if(success&&remember)prefs.edit().putString("origin",ep).putString("ca_sha256",fp).apply();
+                    else if(success)prefs.edit().remove("origin").remove("ca_sha256").apply();
+                    loginView(success?"Staff recovery completed. Sign in with the new password and the next authenticator code.":
+                        "Recovery not confirmed. Check the approved TEST server and sign in with the applicable passphrase before trying another code.");
+                });
+            });
+        });
+    }
     private void passwordDialog(){
         LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);int p=dp(16);panel.setPadding(p,0,p,0);
         panel.setSaveEnabled(false);panel.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
@@ -187,8 +263,11 @@ public final class LocalStaffActivity extends Activity {
             runOnUiThread(()->{if(!destroyed)loginView(message);});
         });
     }
+    @Override protected void onResume(){super.onResume();foreground=true;}
+    @Override protected void onPause(){foreground=false;if(recoveryDialog!=null){recoveryDialog.dismiss();recoveryDialog=null;}
+        if(password!=null)password.setText("");if(otp!=null)otp.setText("");super.onPause();}
     @Override protected void onDestroy(){
-        destroyed=true;if(password!=null)password.setText("");if(otp!=null)otp.setText("");
+        destroyed=true;if(recoveryDialog!=null){recoveryDialog.dismiss();recoveryDialog=null;}if(password!=null)password.setText("");if(otp!=null)otp.setText("");
         LocalStaffConnection active=session;session=null;
         if(active!=null)worker.execute(active::close);
         worker.shutdown();super.onDestroy();
