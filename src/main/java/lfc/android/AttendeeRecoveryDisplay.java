@@ -18,16 +18,18 @@ import java.util.Arrays;
 /** Single display, no saved state/autofill. Clipboard only on explicit user tap. */
 final class AttendeeRecoveryDisplay {
     private AttendeeRecoveryDisplay(){}
-    static AlertDialog show(Activity activity,char[] code){
+    static AlertDialog show(Activity activity,char[] code){return show(activity,code,false);}
+    static AlertDialog showStaff(Activity activity,char[] code){return show(activity,code,true);}
+    private static AlertDialog show(Activity activity,char[] code,boolean staff){
         LinearLayout panel=new LinearLayout(activity);panel.setOrientation(LinearLayout.VERTICAL);
         int padding=(int)(20*activity.getResources().getDisplayMetrics().density);
         panel.setPadding(padding,0,padding,0);panel.setSaveEnabled(false);
         panel.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
-        TextView note=new TextView(activity);note.setText("Save this TEST Android recovery code somewhere private. It works once for up to seven days. A new code replaces all earlier ones. This display closes after one minute.");
+        TextView note=new TextView(activity);note.setText(staff?"Save this TEST Staff recovery code privately. It works once for up to 24 hours while eligible, and requires your existing fresh authenticator. A new code replaces earlier ones. Display closes after one minute.":"Save this TEST Android recovery code somewhere private. It works once for up to seven days. A new code replaces all earlier ones. This display closes after one minute.");
         panel.addView(note);
         TextView display=new TextView(activity);display.setTypeface(android.graphics.Typeface.MONOSPACE);
         display.setTextSize(20);display.setSaveEnabled(false);display.setText(code,0,code.length);panel.addView(display);
-        AlertDialog dialog=new AlertDialog.Builder(activity).setTitle("One-time attendee recovery code")
+        AlertDialog dialog=new AlertDialog.Builder(activity).setTitle(staff?"One-time Staff recovery code":"One-time attendee recovery code")
             .setView(panel).setPositiveButton("Done",null).setNeutralButton("Copy code",null).create();
         Handler timer=new Handler(Looper.getMainLooper());Runnable expire=dialog::dismiss;
         dialog.setOnDismissListener(d->{timer.removeCallbacks(expire);display.setText("");Arrays.fill(code,'\0');});

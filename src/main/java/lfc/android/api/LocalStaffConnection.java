@@ -126,6 +126,46 @@ public final class LocalStaffConnection implements AutoCloseable {
             if(!"password-changed".equals(r.get("state"))||!Boolean.TRUE.equals(r.get("login_required")))throw denied();
         }finally{wipe(current);wipe(next);wipe(otp);close();}
     }
+    private static final String RECOVERY_CONTRACT="973af2af24e53a80f518fb2d9186def4fde897fe1670a1acc8f2c9cd8bc472f0";
+    private Map<String,Object> recovery(String route,String proof,Map<String,Object> fields)throws IOException{
+        return transport.localStaffRecoveryRequest(route,proof,fields==null?null:CanonicalRequest.encode(fields,4096));
+    }
+    private void recoveryStatus()throws IOException{
+        Map<String,Object> row=recovery("status",null,null);
+        exact(row,"profile","client","realm","contract_sha256","scope","mfa","mfa_reset","production_authorized");
+        if(!"synthetic-test".equals(row.get("profile"))||!"android-staff".equals(row.get("client"))||
+            !"staff".equals(row.get("realm"))||!RECOVERY_CONTRACT.equals(row.get("contract_sha256"))||
+            !"totp".equals(row.get("mfa"))||!Boolean.FALSE.equals(row.get("mfa_reset"))||
+            !Boolean.FALSE.equals(row.get("production_authorized"))||!(row.get("scope") instanceof Map))throw denied();
+        Map<?,?> scope=(Map<?,?>)row.get("scope");exact(scope,"org","event");
+        if(!org.equals(id(scope,"org"))||!event.equals(id(scope,"event")))throw denied();
+    }
+    /** Caller must clear the single-display code. No credential is persisted. */
+    public synchronized char[] issueRecovery(char[] password,char[] otp)throws IOException{
+        try{
+            verify();recoveryStatus();Map<String,Object> fields=new LinkedHashMap<>();
+            fields.put("current_password",AccountConnection.passphrase(password));fields.put("otp",code(otp));
+            Map<String,Object> reply=recovery("issue",token,fields);exact(reply,"client","recovery_code","expires_at_epoch");
+            String value=text(reply,"recovery_code");long expiry=number(reply,"expires_at_epoch"),now=wall.getAsLong();
+            if(!"android-staff".equals(reply.get("client"))||!value.matches("[A-Za-z0-9_-]{43}")||expiry<=now||expiry-now>86405)
+                throw denied();
+            return value.toCharArray();
+        }finally{wipe(password);wipe(otp);}
+    }
+    public static void recover(String endpoint,String pin,String handle,char[] recoveryCode,char[] password,char[] otp,
+            LongSupplier wall,LongSupplier tick)throws Exception{
+        LocalStaffConnection c=null;
+        try{
+            if(handle==null||!handle.toLowerCase(Locale.ROOT).matches("test-[a-z0-9][a-z0-9._-]{2,31}")||
+               recoveryCode==null||!new String(recoveryCode).matches("[A-Za-z0-9_-]{43}"))throw denied();
+            c=new LocalStaffConnection(endpoint,pin,wall,tick);c.status();c.recoveryStatus();
+            Map<String,Object> fields=new LinkedHashMap<>();fields.put("handle",handle.toLowerCase(Locale.ROOT));
+            fields.put("recovery_code",new String(recoveryCode));fields.put("new_password",AccountConnection.passphrase(password));
+            fields.put("otp",code(otp));
+            Map<String,Object> reply=c.recovery("recover",null,fields);exact(reply,"state","login_required");
+            if(!"password-recovered".equals(reply.get("state"))||!Boolean.TRUE.equals(reply.get("login_required")))throw denied();
+        }finally{wipe(recoveryCode);wipe(password);wipe(otp);if(c!=null)c.close();}
+    }
     @Override public synchronized void close(){
         String proof=token;token=null;actor=handle=role=null;hints=Collections.emptySet();expiry=deadline=start=0;
         if(proof!=null)try{call("logout",proof,Collections.emptyMap());}catch(IOException ignored){/* Local proof cleared. */}
