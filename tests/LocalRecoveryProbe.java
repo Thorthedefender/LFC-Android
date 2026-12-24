@@ -9,11 +9,11 @@ import java.util.function.LongSupplier;
 
 /** Actual portable native client through independently pinned TEST HTTPS relay. */
 public final class LocalRecoveryProbe {
-    private static final LongSupplier WALL=()->System.currentTimeMillis()/1000L;
+    private static LongSupplier WALL=()->System.currentTimeMillis()/1000L;
     private static final LongSupplier TICK=()->System.nanoTime()/1_000_000L;
-    private static final String OLD="Synthetic Android recovery original 43!";
-    private static final String NEW="Synthetic Android recovery replacement 44!";
-    private static final String HANDLE="test-android-recovery";
+    private static String OLD="Synthetic Android recovery original 43!";
+    private static String NEW="Synthetic Android recovery replacement 44!";
+    private static String HANDLE="test-android-recovery";
     private static void wiped(char[] value){for(char c:value)if(c!='\0')throw new AssertionError("Secret buffer retained");}
     private static AccountConnection login(String origin,String pin,String pass)throws Exception{
         char[] p=pass.toCharArray();try{return AccountConnection.loginLocalAttendee(origin,pin,HANDLE,p,WALL,TICK);}finally{wiped(p);}
@@ -29,6 +29,11 @@ public final class LocalRecoveryProbe {
     public static void main(String[] args)throws Exception{
         Map<?,?> cfg=(Map<?,?>)Json.parse(Files.readAllBytes(Path.of(args[0])));
         String origin=(String)cfg.get("origin"),pin=(String)cfg.get("pin");
+        if("selected".equals(args[1])){
+            HANDLE=(String)cfg.get("handle");OLD=(String)cfg.get("old_password");NEW=(String)cfg.get("new_password");
+            if(!"test-selected-witness".equals(HANDLE)||!OLD.startsWith("Synthetic ")||!NEW.startsWith("Synthetic ")||OLD.equals(NEW))throw new AssertionError("Selected synthetic fixture only");
+            long epoch=((Number)cfg.get("epoch")).longValue();WALL=()->epoch;
+        }
         char[] pass=OLD.toCharArray();
         try{if("disabled".equals(args[1]))AccountConnection.createLocalAttendee(origin,pin,HANDLE,pass,WALL,TICK);else Arrays.fill(pass,'\0');}finally{wiped(pass);}
         AccountConnection a=login(origin,pin,OLD);
@@ -39,6 +44,7 @@ public final class LocalRecoveryProbe {
         }
         AccountConnection b=login(origin,pin,OLD);
         String actor=a.actor();
+        if("selected".equals(args[1])&&!actor.equals(cfg.get("actor_id")))throw new AssertionError("Selected actor mismatch");
         AttendeeFlow flow=new AttendeeFlow(new AttendeeClient(a),a::active);
         AttendeeFlow.Account identity=flow.connectGateway();
         if(!identity.registered||!identity.attendeeId.equals(cfg.get("attendee_id")))throw new AssertionError("Existing owning profile unavailable");

@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /** Actual independently pinned TEST ordinary Android Staff recovery. */
 public final class LocalStaffRecoveryProbe {
-    private static final String HANDLE="test-native-staff-recovery",OLD="Synthetic native Staff original 74!",NEW="Synthetic native Staff replacement 75!";
+    private static String HANDLE="test-native-staff-recovery",OLD="Synthetic native Staff original 74!",NEW="Synthetic native Staff replacement 75!";
     private static void checked(boolean value){if(!value)throw new AssertionError("Staff recovery invariant");}
     private static void wiped(char[] a){for(char c:a)checked(c=='\0');}
     private static String next(BufferedReader in,AtomicLong wall)throws Exception{
@@ -35,6 +35,10 @@ public final class LocalStaffRecoveryProbe {
     public static void main(String[] args)throws Exception{
         Map<?,?> cfg=(Map<?,?>)Json.parse(Files.readAllBytes(Path.of(args[0])));
         String origin=(String)cfg.get("origin"),pin=(String)cfg.get("pin");
+        if("selected".equals(args[1])){
+            HANDLE=(String)cfg.get("handle");OLD=(String)cfg.get("old_password");NEW=(String)cfg.get("new_password");
+            checked("test-selected-witness".equals(HANDLE)&&OLD.startsWith("Synthetic ")&&NEW.startsWith("Synthetic ")&&!OLD.equals(NEW));
+        }
         AtomicLong wall=new AtomicLong();BufferedReader in=new BufferedReader(new InputStreamReader(System.in,StandardCharsets.US_ASCII));
         LocalStaffConnection a=login(origin,pin,OLD,next(in,wall),wall);
         if("disabled".equals(args[1])){
