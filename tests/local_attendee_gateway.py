@@ -14,11 +14,11 @@ def main(candidate,foundation,cohort,jar,enabled):
     assert sha256((foundation/pin["foundation_gateway_source"]).read_bytes()).hexdigest()==pin["foundation_gateway_sha256"]
     assert check_output(["git","-C",str(foundation),"rev-parse","HEAD^{tree}"],text=True).strip()=="0a838c642aa201ed90a46501b427e197ff6039b6"
     assert not check_output(["git","-C",str(foundation),"status","--porcelain"],text=True).strip()
-    providers={"lfc-staff-system-0.1.0-dev.36.pyz":"ceddd640162f17752171c68ce95f3a22144e5e0de970d3ea9ebc67448a005b30",
-                "lfc-reg-system-0.1.0-dev.30.pyz":pin["reg_sha256"],
+    providers={"lfc-staff-system-0.1.0-dev.37.pyz":"c603aeecd4aa15263044a796564a23b0b38d6178b24e0a851d27d2f3f2f8d267",
+                "lfc-reg-system-0.1.0-dev.31.pyz":pin["reg_sha256"],
                 "lfc-website-0.1.0-dev.33.pyz":"62baf37cc935ab7b1e94ee419c6adc1b67f7872eb823a8aace52e19f03666b45"}
     for name,digest in providers.items():assert sha256((cohort/name).read_bytes()).hexdigest()==digest
-    with ZipFile(cohort/"lfc-reg-system-0.1.0-dev.30.pyz") as archive:
+    with ZipFile(cohort/"lfc-reg-system-0.1.0-dev.31.pyz") as archive:
         assert sha256(archive.read("reg_system/identity/local-credentials-v1.json")).hexdigest()==pin["reg_credential_contract_sha256"]
     sys.path[:0]=[str(foundation/"scripts"),*(str(cohort/n) for n in providers)]
     from native_bench.providers import build_providers
