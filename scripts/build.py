@@ -46,12 +46,12 @@ def java_compiler():
 
 def artifact_name(root,mode):
     """Keep the compile-only candidate label aligned with its exact source identity."""
-    version="0.1.0-dev.30"
+    version="0.1.0-dev.31"
     manifest=ET.parse(root/"src/main/AndroidManifest.xml").getroot()
     android="{http://schemas.android.com/apk/res/android}"
     config=(root/"src/main/java/lfc/android/AppConfig.java").read_text()
     if (manifest.tag!="manifest" or manifest.get("package")!="lfc.android"
-            or manifest.get(android+"versionCode")!="30" or manifest.get(android+"versionName")!=version
+            or manifest.get(android+"versionCode")!="31" or manifest.get(android+"versionName")!=version
             or re.findall(r'public static final String VERSION="([^"]+)";',config)!=[version]):
         raise ValueError("Ordinary Android candidate identity mismatch")
     if mode=="apk":return f"lfc-android-{version}-unsigned.apk"
