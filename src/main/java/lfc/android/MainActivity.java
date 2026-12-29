@@ -14,6 +14,7 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.ArrayList;
 import java.util.List;
+import lfc.android.api.LaunchUpdateNotice;
 
 /** Native OS controls; only explicit synthetic public feed, no protected credentials. */
 public final class MainActivity extends Activity {
@@ -34,6 +35,8 @@ public final class MainActivity extends Activity {
     private TextView updateResult,connectionStatus;
     private Button attendeeButton,staffButton,profileButton,clearProfile,cameraButton;
     private java.util.concurrent.Future<?> updatePending;
+    private final LaunchUpdateNotice launchNotice=new LaunchUpdateNotice();
+    private android.app.AlertDialog updateNoticeDialog;
     private static final int STAFF_CAMERA=4811;
 
     @Override protected void onCreate(Bundle state) {
@@ -119,13 +122,29 @@ public final class MainActivity extends Activity {
         if(!RuntimeBench.updateEnabled()){updateResult.setText(RuntimeBench.updateDescription());return;}
         final lfc.android.api.BenchSession captured=RuntimeBench.current();
         if(updatePending!=null)updatePending.cancel(true);
+        closeUpdateNotice();
         final int request=++updateGeneration;updateButton.setEnabled(false);stageButton.setEnabled(false);updateResult.setText(staging?"Staging verified test APK only…":"Checking signed test offer…");
         updatePending=worker.submit(new Runnable(){public void run(){
-            String result;
-            try{result=RuntimeBench.update(captured,staging,staging?privateStageRoot():null);}catch(Exception unavailable){result="No verified current test update offer. Installation remains disabled.";}
-            final String reply=result;runOnUiThread(new Runnable(){public void run(){if(!suspended&&!isDestroyed()&&request==updateGeneration){boolean same=captured==null?!RuntimeBench.hasSelection():RuntimeBench.valid(captured);updateResult.setText(same?reply:RuntimeBench.updateDescription());updateButton.setEnabled(true);stageButton.setEnabled(true);}}});
+            LaunchUpdateNotice.Observation result;
+            try{result=RuntimeBench.update(captured,staging,staging?privateStageRoot():null);}catch(Exception unavailable){result=LaunchUpdateNotice.textOnly("No verified current test update offer. Installation remains disabled.");}
+            final LaunchUpdateNotice.Observation reply=result;
+            runOnUiThread(new Runnable(){public void run(){
+                if(suspended||isDestroyed()||isFinishing()||request!=updateGeneration)return;
+                boolean same=captured==null?!RuntimeBench.hasSelection():RuntimeBench.valid(captured);
+                long now=System.currentTimeMillis()/1000L;
+                updateResult.setText(same?reply.visibleText(now):RuntimeBench.updateDescription());
+                updateButton.setEnabled(true);stageButton.setEnabled(true);
+                if(same&&!staging){
+                    String prompt=launchNotice.takePrompt(reply,now);
+                    if(prompt!=null)updateNoticeDialog=new android.app.AlertDialog.Builder(MainActivity.this)
+                        .setTitle("Signed TEST offer available").setMessage(prompt)
+                        .setNegativeButton("Not now",null).setPositiveButton("View details",null).show();
+                }
+            }});
         }});
     }
+
+    private void closeUpdateNotice(){if(updateNoticeDialog!=null){updateNoticeDialog.dismiss();updateNoticeDialog=null;}}
 
     private void openStaffCamera(){if(RuntimeBench.staffEnabled())startActivity(new android.content.Intent(this,StaffActivity.class));}
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
@@ -233,6 +252,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onPause(){
+        closeUpdateNotice();
         AccountSetup.cancel();LocalAttendeeSetup.closePending();
         if(application!=null&&!suspended){application.suspend();suspended=true;++generation;++updateGeneration;if(updatePending!=null)updatePending.cancel(true);if(updateResult!=null)updateResult.setText("No verified current test update offer.");}
         super.onPause();
@@ -245,6 +265,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy(){
+        closeUpdateNotice();
         AccountSetup.cancel();LocalAttendeeSetup.closePending();
         ++generation;++updateGeneration;if(pending!=null)pending.cancel(true);if(updatePending!=null)updatePending.cancel(true);worker.shutdownNow();
         if(application!=null)application.close();

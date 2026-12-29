@@ -7,6 +7,7 @@ import lfc.android.api.AccountConnection;
 import lfc.android.api.StaffClient;
 import lfc.android.api.BadgeDisplay;
 import lfc.android.api.BenchSession;
+import lfc.android.api.LaunchUpdateNotice;
 import lfc.bench.BenchProfile;
 import lfc.update.NativeOfferSource;
 import lfc.update.NativeOffer;
@@ -58,20 +59,20 @@ final class RuntimeBench {
     static String staffDevice(){AccountConnection c=account;if(c!=null)return c.device();BenchSession s=selected();return s==null?null:s.profile().device();}
     static boolean updateEnabled(){if(account!=null)return false;try{BenchSession s=current();return s!=null?s.profile().hasUpdate():selection==null&&FixtureUpdateConfig.enabled();}catch(RuntimeException expired){return false;}}
     static String updateDescription(){return updateEnabled()?"Signed test update channel ready. Test fixture baseline dev.0; no installation.":"No approved test update channel configured.";}
-    static String update(BenchSession captured,boolean staging,java.nio.file.Path root)throws Exception{
+    static LaunchUpdateNotice.Observation update(BenchSession captured,boolean staging,java.nio.file.Path root)throws Exception{
         if(account!=null)throw new IllegalStateException("No signed account gateway update offer.");
         if(captured==null){
             if(selection!=null||!FixtureUpdateConfig.enabled())throw new IllegalStateException("No exact test update channel");
-            return staging?FixtureUpdateConfig.stage(root):FixtureUpdateConfig.check();
+            return LaunchUpdateNotice.textOnly(staging?FixtureUpdateConfig.stage(root):FixtureUpdateConfig.check());
         }
         if(!valid(captured)||!captured.profile().hasUpdate())throw new IllegalStateException("Signed update profile unavailable");
         NativeOfferSource source=new NativeOfferSource(captured.profile(),new java.util.function.BooleanSupplier(){public boolean getAsBoolean(){return valid(captured)&&!Thread.currentThread().isInterrupted();}});
         if(staging){
             NativeOfferSource.StageResult r=source.stageBound(root);
-            return "Synthetic fixture baseline: dev.0\nStaging: "+r.status+"\nArtifact: "+r.name+"\nVersion: "+r.version+"\nNo installation or official signing.";
+            return LaunchUpdateNotice.textOnly("Synthetic fixture baseline: dev.0\nStaging: "+r.status+"\nArtifact: "+r.name+"\nVersion: "+r.version+"\nNo installation or official signing.");
         }
         NativeOffer.Verified r=source.checkBound();
-        return "Synthetic fixture baseline: dev.0\nSigned offer: "+r.version+"\n"+r.status+"\nSequence: "+r.sequence+"\nNo installation.";
+        return LaunchUpdateNotice.fromVerified(r);
     }
     static boolean badgeEnabled(){AccountConnection c=account;return c!=null?c.active()&&c.badgeKey()!=null:current()!=null||(selection==null&&FixtureAttendeeConfig.badgeEnabled());}
     static BadgeDisplay badge()throws Exception{
