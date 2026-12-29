@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import tempfile
 from zipfile import ZipFile,ZipInfo,ZIP_STORED
+from xml.etree import ElementTree as ET
 from consume_pin import parse_pin,verify_pin
 from update_fixture import java_source
 from update_source_pin import verify_update_sources
@@ -43,7 +44,23 @@ def java_compiler():
     return [java,"-m","jdk.compiler/com.sun.tools.javac.Main"]
 
 
+def artifact_name(root,mode):
+    """Keep the compile-only candidate label aligned with its exact source identity."""
+    version="0.1.0-dev.30"
+    manifest=ET.parse(root/"src/main/AndroidManifest.xml").getroot()
+    android="{http://schemas.android.com/apk/res/android}"
+    config=(root/"src/main/java/lfc/android/AppConfig.java").read_text()
+    if (manifest.tag!="manifest" or manifest.get("package")!="lfc.android"
+            or manifest.get(android+"versionCode")!="30" or manifest.get(android+"versionName")!=version
+            or re.findall(r'public static final String VERSION="([^"]+)";',config)!=[version]):
+        raise ValueError("Ordinary Android candidate identity mismatch")
+    if mode=="apk":return f"lfc-android-{version}-unsigned.apk"
+    if mode=="portable":return f"lfc-android-portable-{version}.jar"
+    raise ValueError("Unknown Android build mode")
+
+
 def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,test_attendee=None,test_staff=None,decoder_jar=None,test_update=None):
+    name=artifact_name(ROOT,mode)
     pin=parse_pin((ROOT/"config/foundation-pin.json").read_bytes(),"LFC-Android")
     artifacts=verify_pin(candidate.absolute(),pin)
     verify_update_sources(ROOT)
@@ -58,7 +75,7 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
     verify_local_staff_pin(ROOT)
     verify_local_recovery_pin(ROOT)
     out=out.absolute();out.mkdir(parents=True,exist_ok=True)
-    target=out/("lfc-android-0.1.0-dev.29-unsigned.apk" if mode=="apk" else "lfc-android-portable-0.1.0-dev.29.jar")
+    target=out/name
     if target.exists():raise ValueError("Use empty output directory")
     with tempfile.TemporaryDirectory(prefix="lfc-android-build-") as temp:
         work=Path(temp);upstream=work/"lfc/presentation/PublicView.java";upstream.parent.mkdir(parents=True)
