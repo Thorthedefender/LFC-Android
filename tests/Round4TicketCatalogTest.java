@@ -23,5 +23,19 @@ public final class Round4TicketCatalogTest {
         List<Map<String,Object>> full=new ArrayList<>();
         for(int i=1;i<=500;i++)full.add(row(i,1,0));
         check(AttendeeFlow.catalogRows(full).size()==500,"existing 500-row contract");
+        AttendeeFlow.CatalogPreview initial=new AttendeeFlow.CatalogPreview(tiers,null);
+        check(initial.selectedIndex==0&&initial.choices.get(0) instanceof String&&initial.choices.size()==5,"fresh catalog requires an explicit tier");
+        check(initial.summary.contains("4 · 3 with displayed availability"),"returned and available tier counts");
+        List<AttendeeFlow.Tier> reordered=AttendeeFlow.catalogRows(Arrays.asList(row(4,3,2500),row(3,0,4800),row(2,1,0)));
+        AttendeeFlow.CatalogPreview refresh=new AttendeeFlow.CatalogPreview(reordered,id(3));
+        check(refresh.selectedIndex==2&&((AttendeeFlow.Tier)refresh.choices.get(2)).id.equals(id(3)),"refresh retains only exact ID despite reordering");
+        check(((AttendeeFlow.Tier)refresh.choices.get(2)).displayedLimit()==0&&((AttendeeFlow.Tier)refresh.choices.get(2)).price==4800,"refreshed price and sold-out state replace previous snapshot");
+        AttendeeFlow.CatalogPreview gone=new AttendeeFlow.CatalogPreview(reordered,id(1));
+        check(gone.selectedIndex==0&&gone.summary.contains("Previous tier is not uniquely shown"),"removed tier does not silently select next row");
+        AttendeeFlow.CatalogPreview duplicate=new AttendeeFlow.CatalogPreview(AttendeeFlow.catalogRows(Arrays.asList(row(3,2,2500),row(3,1,2500))),id(3));
+        check(duplicate.selectedIndex==0,"ambiguous previous reference is not retained");
+        AttendeeFlow.CatalogPreview empty=new AttendeeFlow.CatalogPreview(Collections.emptyList(),id(1));
+        check(empty.choices.size()==1&&empty.selectedIndex==0&&empty.summary.contains("No tiers are currently published."),"empty refresh leaves no ticket choice");
+        check(initial.summary.contains("rechecks current availability")&&tiers.get(2).price==2500,"advisory summary and original snapshot unchanged");
     }
 }

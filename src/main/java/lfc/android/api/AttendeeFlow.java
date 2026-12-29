@@ -24,6 +24,28 @@ public final class AttendeeFlow implements AutoCloseable {
             :"Up to "+limit+(limit==1?" ticket":" tickets")+" in this request. Registration-System rechecks current availability.";}
         @Override public String toString(){return name+" — "+money(price)+" ("+remaining+" remaining) · "+id;}
     }
+    /** Local catalog display only. Index zero is an explicit non-ticket choice. */
+    public static final class CatalogPreview {
+        public final List<Object> choices;
+        public final int selectedIndex;
+        public final String summary;
+        public CatalogPreview(List<Tier> rows,String previousId){
+            List<Object> options=new ArrayList<>();
+            options.add("Choose a ticket tier");
+            int available=0,selected=0,matches=0;
+            for(Tier row:rows){
+                options.add(row);
+                if(row.displayedLimit()>0)available++;
+                if(row.id.equals(previousId)){selected=options.size()-1;matches++;}
+            }
+            choices=Collections.unmodifiableList(options);
+            selectedIndex=matches==1?selected:0;
+            String counts=rows.isEmpty()?"No tiers are currently published.":
+                "Ticket tiers shown: "+rows.size()+" · "+available+" with displayed availability.";
+            summary=counts+(previousId!=null&&matches!=1?" Previous tier is not uniquely shown; choose a current tier.":"")+
+                " Registration-System rechecks current availability.";
+        }
+    }
     public static final class Account {
         public final String name,attendeeId;public final boolean registered;
         Account(String name,String attendeeId,boolean registered){this.name=name;this.attendeeId=attendeeId;this.registered=registered;}
