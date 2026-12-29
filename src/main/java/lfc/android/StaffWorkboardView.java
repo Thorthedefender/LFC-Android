@@ -41,15 +41,7 @@ final class StaffWorkboardView {
         clear();current=v;deadline=SystemClock.elapsedRealtime()+30000L;
         ArrayAdapter<Workboard.Task> adapter=new ArrayAdapter<>(activity,android.R.layout.simple_spinner_item,v.tasks);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);tasks.setAdapter(adapter);
-        StringBuilder out=new StringBuilder(v.limited?"Limited owning projection; task transitions disabled.\n":"Current owning scope.\n");
-        out.append("\nTasks (").append(v.tasks.size()).append(")\n");
-        for(Workboard.Task t:v.tasks)out.append(t).append('\n');
-        out.append("\nPublished internal notices (").append(v.announcements.size()).append(")\n");
-        for(Workboard.Notice n:v.announcements)out.append(n.title).append("\n").append(n.body).append("\n\n");
-        out.append("\nAuthorized inventory rows (").append(v.inventory.size()).append(")\n");
-        for(Workboard.Stock stock:v.inventory)out.append(stock.name).append(" · ").append(stock.available).append(" / ").append(stock.total).append(" available\n");
-        out.append("No listed inventory may mean no grant or no rows. Read-only here.");
-        projection.setText(out.toString());
+        projection.setText(WorkboardContent.render(v));
         final int token=++generation;projection.postDelayed(new Runnable(){public void run(){if(token==generation){clear();projection.setText("Display ended. Refresh for current authorized workboard.");expired.run();}}},30000L);
     }
     void clear(){generation++;current=null;deadline=0;tasks.setAdapter(null);projection.setText("");}

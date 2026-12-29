@@ -15,7 +15,7 @@ public final class Workboard {
     public static final class Task {
         public final String id,title,state;public final long revision;
         private Task(Map<?,?> r){id=id(r.get("id"));title=text(r.get("title"),100,false);state=choice(r.get("state"),"assigned","in-progress","completed","cancelled");revision=number(r.get("revision"),0,9007199254740991L);}
-        @Override public String toString(){return title+" · "+state+" · rev "+revision;}
+        @Override public String toString(){return title+" · "+state+" · rev "+revision+" · "+id;}
         public boolean permits(String target,boolean manager){
             if("assigned".equals(state))return "in-progress".equals(target)||manager&&"cancelled".equals(target);
             if("in-progress".equals(state))return "completed".equals(target)||manager&&"cancelled".equals(target);
