@@ -37,7 +37,7 @@ public final class AttendeeActivity extends Activity {
     private AttendeeSections sections;
     private EditText proof,name,quantity,discount;
     private Spinner tiers;
-    private TextView status,account,reviewText;
+    private TextView status,account,reviewText,tierHint;
     private Button connect,create,catalog,prepare,pay,newOrder,exit,changePassword,recoveryCode;
     private AttendeeFlow.Review review;
     private String pendingTier,pendingDiscount; private int pendingQuantity;
@@ -75,7 +75,7 @@ public final class AttendeeActivity extends Activity {
         name=input("Synthetic display name",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_WORDS,100);
         create=button("Create test attendee profile");changePassword=button("Change test account passphrase");recoveryCode=button("Generate one-use recovery code (enabled TEST bench)");catalog=button("Load current ticket catalog");
         tiers=new Spinner(this);tiers.setSaveEnabled(false);tiers.setContentDescription("Available ticket tiers");
-        quantity=input("Ticket quantity (1–10)",InputType.TYPE_CLASS_NUMBER,2);quantity.setText("1");
+        quantity=input("Ticket quantity (1–10)",InputType.TYPE_CLASS_NUMBER,2);quantity.setText("1");tierHint=label("Load a current ticket catalog.",16);
         discount=input("Optional test discount",InputType.TYPE_CLASS_TEXT,32);
         prepare=button("Prepare order for review");reviewText=label("",16);pay=button("Confirm synthetic payment");newOrder=button("Verify final order and start another");
         status=label(RuntimeBench.accountSelected()?"Verified account ready. Open the owning registration workspace.":"Enter a fresh fixture proof.",16);
@@ -84,7 +84,7 @@ public final class AttendeeActivity extends Activity {
         for(View v:new View[]{proof,connect})sections.login.addView(v);
         for(View v:new View[]{account,name,create,changePassword,recoveryCode})sections.account.addView(v);
         sections.tickets.addView(label("Select a current ticket tier, then review the exact owning amount before any test payment.",16));
-        for(View v:new View[]{catalog,tiers,quantity,discount,prepare,reviewText,pay,newOrder})sections.tickets.addView(v);
+        for(View v:new View[]{catalog,tiers,tierHint,quantity,discount,prepare,reviewText,pay,newOrder})sections.tickets.addView(v);
         wallet=new AttendeeWalletView(this,sections.wallet);content.addView(exit);
         sections.onSelection(new AttendeeSections.Selection(){public void choose(int section){selectSection(section);}});
         connect.setOnClickListener(new View.OnClickListener(){public void onClick(View v){connect();}});
@@ -100,6 +100,10 @@ public final class AttendeeActivity extends Activity {
         wallet.badge.setOnClickListener(new View.OnClickListener(){public void onClick(View v){badge(false);}});
         wallet.offline.setOnClickListener(new View.OnClickListener(){public void onClick(View v){badge(true);}});
         wallet.observeSelection(new Runnable(){public void run(){controls();}});
+        tiers.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+            public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long id){controls();}
+            public void onNothingSelected(android.widget.AdapterView<?> parent){controls();}
+        });
         exit.setOnClickListener(new View.OnClickListener(){public void onClick(View v){leave();finish();}});
         LinearLayout page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);
         LinearLayout header=new LinearLayout(this);header.setOrientation(LinearLayout.VERTICAL);header.setPadding(dp(16),dp(12),dp(16),dp(8));header.addView(title);header.addView(status);
@@ -127,7 +131,10 @@ public final class AttendeeActivity extends Activity {
         recoveryCode.setVisibility(local?View.VISIBLE:View.GONE);recoveryCode.setEnabled(idle&&connected&&local);
         catalog.setEnabled(idle&&registered&&!selectionLocked);tiers.setEnabled(idle&&registered&&!selectionLocked);
         quantity.setEnabled(idle&&registered&&!selectionLocked);discount.setEnabled(idle&&registered&&!selectionLocked);
-        prepare.setEnabled(idle&&registered&&!terminal&&review==null&&(selectionLocked||tiers.getSelectedItem()!=null));
+        Object chosen=tiers.getSelectedItem();
+        AttendeeFlow.Tier row=chosen instanceof AttendeeFlow.Tier?(AttendeeFlow.Tier)chosen:null;
+        if(!selectionLocked)tierHint.setText(row==null?"Load a current ticket catalog.":row.quantityHint());
+        prepare.setEnabled(idle&&registered&&!terminal&&review==null&&(selectionLocked||(row!=null&&row.displayedLimit()>0)));
         pay.setEnabled(idle&&!terminal&&review!=null&&review.paymentRequired());
         newOrder.setEnabled(idle&&review!=null);newOrder.setVisibility(review!=null?View.VISIBLE:View.GONE);
         pay.setVisibility(review!=null&&review.paymentRequired()&&!terminal?View.VISIBLE:View.GONE);
@@ -261,7 +268,9 @@ public final class AttendeeActivity extends Activity {
             int qty;
             try{qty=Integer.parseInt(quantity.getText().toString());}catch(NumberFormatException invalid){status.setText("Enter quantity 1–10.");return;}
             if(qty<1||qty>10){status.setText("Enter quantity 1–10.");return;}
-            pendingTier=((AttendeeFlow.Tier)item).id;pendingQuantity=qty;
+            AttendeeFlow.Tier selected=(AttendeeFlow.Tier)item;
+            if(qty>selected.displayedLimit()){status.setText(selected.quantityHint());return;}
+            pendingTier=selected.id;pendingQuantity=qty;
             String code=discount.getText().toString();pendingDiscount=code.isEmpty()?null:code;selectionLocked=true;
         }
         run(new Task<AttendeeFlow.Review>(){public AttendeeFlow.Review run()throws Exception{return flow.prepare(pendingTier,pendingQuantity,pendingDiscount);}},

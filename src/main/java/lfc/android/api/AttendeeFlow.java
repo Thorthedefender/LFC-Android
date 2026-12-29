@@ -17,7 +17,12 @@ public final class AttendeeFlow implements AutoCloseable {
             price=number(data,"price_minor");remaining=number(data,"remaining");
             if(!"USD".equals(data.get("currency")))throw new IOException("Unsupported catalog currency");
         }
-        @Override public String toString(){return name+" — "+money(price)+" ("+remaining+" remaining)";}
+        /** Advisory limit from this returned catalog row; Reg still rechecks current availability. */
+        public int displayedLimit(){return (int)Math.min(10L,remaining);}
+        public String quantityHint(){int limit=displayedLimit();return limit==0
+            ?"No tickets currently available in the displayed catalog. Refresh to check again."
+            :"Up to "+limit+(limit==1?" ticket":" tickets")+" in this request. Registration-System rechecks current availability.";}
+        @Override public String toString(){return name+" — "+money(price)+" ("+remaining+" remaining) · "+id;}
     }
     public static final class Account {
         public final String name,attendeeId;public final boolean registered;
@@ -86,7 +91,10 @@ public final class AttendeeFlow implements AutoCloseable {
         return account();
     }
     public List<Tier> catalog()throws IOException{
-        guard();Object tiers=client.catalog().get("tiers");
+        guard();return catalogRows(client.catalog().get("tiers"));
+    }
+    /** The typed presentation projection, shared with offline catalog fixtures. */
+    public static List<Tier> catalogRows(Object tiers)throws IOException{
         if(!(tiers instanceof List)||((List<?>)tiers).size()>500)throw new IOException("Invalid catalog response");
         List<Tier> result=new ArrayList<>();
         for(Object row:(List<?>)tiers){if(!(row instanceof Map))throw new IOException("Invalid catalog row");result.add(new Tier((Map<?,?>)row));}
