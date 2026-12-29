@@ -22,7 +22,10 @@ public final class MainActivity extends Activity {
     private TextView heading,status,description;
     private Button home,schedule,media,notices,markRead;
     private Switch optionalNews;
-    private LinearLayout gallery;
+    private LinearLayout gallery,scheduleSearchControls;
+    private android.widget.EditText scheduleQuery;
+    private Button searchSchedule,clearScheduleSearch;
+    private ScheduleContent selectedSchedule;
     private String section="home";
     private NoticeInbox inbox;
     private java.util.concurrent.Future<?> pending;
@@ -60,6 +63,14 @@ public final class MainActivity extends Activity {
         home=button("Home");schedule=button("Schedule");media=button("Maps & media");notices=button("Notices");markRead=button("Mark displayed notices read");
         optionalNews=new Switch(this);optionalNews.setText("Show optional news in app");optionalNews.setChecked(getPreferences(MODE_PRIVATE).getBoolean("news",false));
         gallery=new LinearLayout(this);gallery.setOrientation(LinearLayout.VERTICAL);
+        scheduleSearchControls=new LinearLayout(this);scheduleSearchControls.setOrientation(LinearLayout.VERTICAL);
+        scheduleQuery=new android.widget.EditText(this);scheduleQuery.setSingleLine(true);
+        scheduleQuery.setHint("Search title, description or room");
+        scheduleQuery.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(ScheduleContent.MAX_QUERY)});
+        searchSchedule=button("Search schedule");clearScheduleSearch=button("Clear search");
+        searchSchedule.setOnClickListener(v->applyScheduleSearch());
+        clearScheduleSearch.setOnClickListener(v->{scheduleQuery.setText("");applyScheduleSearch();});
+        scheduleSearchControls.addView(scheduleQuery);scheduleSearchControls.addView(searchSchedule);scheduleSearchControls.addView(clearScheduleSearch);
         home.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){if(application.shell().navigate(MobileShell.Destination.HOME)){section="home";render();}}});
         schedule.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){if(application.shell().navigate(MobileShell.Destination.SCHEDULE)){section="schedule";render();}}});
         media.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){if(application.shell().navigate(MobileShell.Destination.HOME)){section="media";render();}}});
@@ -72,7 +83,7 @@ public final class MainActivity extends Activity {
             getPreferences(MODE_PRIVATE).edit().putStringSet("seen-"+inbox.eventId,seen).apply();render();
         }});
         navigation.addView(home);navigation.addView(schedule);navigation.addView(media);navigation.addView(notices);
-        content.addView(heading);content.addView(navigation);content.addView(description);content.addView(optionalNews);content.addView(markRead);content.addView(gallery);content.addView(status);
+        content.addView(heading);content.addView(navigation);content.addView(scheduleSearchControls);content.addView(description);content.addView(optionalNews);content.addView(markRead);content.addView(gallery);content.addView(status);
         TextView connectionHeading=label(20);connectionHeading.setText("Your convention workspace");if(android.os.Build.VERSION.SDK_INT>=28)connectionHeading.setAccessibilityHeading(true);
         connectionStatus=label(16);connectionStatus.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
         Button accountConnect=button("Pair staff or legacy test account");accountConnect.setOnClickListener(v->AccountSetup.open(MainActivity.this,()->{refreshConnection();render();}));
@@ -196,10 +207,21 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void applyScheduleSearch(){
+        if(suspended||isDestroyed()||selectedSchedule==null||!"schedule".equals(section))return;
+        ScheduleContent result=selectedSchedule.search(scheduleQuery.getText().toString());
+        description.setText(result.body);status.setText(result.status);
+    }
+    private void scheduleSearchAvailable(boolean available){
+        scheduleQuery.setEnabled(available);searchSchedule.setEnabled(available);clearScheduleSearch.setEnabled(available);
+    }
     private void render(){
         MobileShell.Destination destination=application.shell().destination();
         if(pending!=null)pending.cancel(true);
         final String view=section;
+        selectedSchedule=null;scheduleSearchAvailable(false);
+        scheduleSearchControls.setVisibility("schedule".equals(view)?android.view.View.VISIBLE:android.view.View.GONE);
+        if(!"schedule".equals(view))scheduleQuery.setText("");
         optionalNews.setVisibility("notices".equals(view)?android.view.View.VISIBLE:android.view.View.GONE);
         markRead.setVisibility("notices".equals(view)?android.view.View.VISIBLE:android.view.View.GONE);markRead.setEnabled(false);
         gallery.removeAllViews();inbox=null;
@@ -212,11 +234,11 @@ public final class MainActivity extends Activity {
         if(currentFeed!=null&&destination!=null){
             status.setText("Loading test public feed…");
             pending=worker.submit(new Runnable(){public void run(){
-                String body,state;NoticeInbox noticeList=null;List<Bitmap> images=new ArrayList<>();List<String> descriptions=new ArrayList<>();
+                String body,state;ScheduleContent scheduleResult=null;NoticeInbox noticeList=null;List<Bitmap> images=new ArrayList<>();List<String> descriptions=new ArrayList<>();
                 try{
                     if(destination==MobileShell.Destination.SCHEDULE){
-                        ScheduleContent result=currentFeed.schedule(getCacheDir().toPath().resolve("public"),System.currentTimeMillis()/1000);
-                        body=result.body;state=result.status;
+                        scheduleResult=currentFeed.schedule(getCacheDir().toPath().resolve("public"),System.currentTimeMillis()/1000);
+                        body=scheduleResult.body;state=scheduleResult.status;
                     }else if("notices".equals(view)){
                         lfc.android.api.PublicContent data=currentFeed.published();
                         Set<String> saved=getPreferences(MODE_PRIVATE).getStringSet("seen-"+data.eventId,java.util.Collections.<String>emptySet());
@@ -236,8 +258,8 @@ public final class MainActivity extends Activity {
                         EditorialContent result=currentFeed.content();body=result.body+"\n\nPublished vendors\n"+currentFeed.vendors();state=result.status;
                     }
                 }catch(Exception unavailable){body="Public content unavailable.";state="No verified current feed";}
-                final String rendered=body,verifiedStatus=state;final NoticeInbox current=noticeList;
-                runOnUiThread(new Runnable(){public void run(){if(!suspended&&!isDestroyed()&&request==generation){description.setText(rendered);status.setText(verifiedStatus);inbox=current;markRead.setEnabled(inbox!=null&&!inbox.notices.isEmpty());
+                final String rendered=body,verifiedStatus=state;final NoticeInbox current=noticeList;final ScheduleContent currentSchedule=scheduleResult;
+                runOnUiThread(new Runnable(){public void run(){if(!suspended&&!isDestroyed()&&request==generation){description.setText(rendered);status.setText(verifiedStatus);selectedSchedule=currentSchedule;scheduleSearchAvailable(currentSchedule!=null);if(currentSchedule!=null)applyScheduleSearch();inbox=current;markRead.setEnabled(inbox!=null&&!inbox.notices.isEmpty());
                     for(int i=0;i<images.size();i++){ImageView image=new ImageView(MainActivity.this);image.setAdjustViewBounds(true);image.setMaxHeight(dp(420));image.setImageBitmap(images.get(i));image.setContentDescription(descriptions.get(i));gallery.addView(image);TextView caption=label(14);caption.setText(descriptions.get(i));gallery.addView(caption);}}}});
             }});
         }
@@ -254,7 +276,7 @@ public final class MainActivity extends Activity {
     @Override protected void onPause(){
         closeUpdateNotice();
         AccountSetup.cancel();LocalAttendeeSetup.closePending();
-        if(application!=null&&!suspended){application.suspend();suspended=true;++generation;++updateGeneration;if(updatePending!=null)updatePending.cancel(true);if(updateResult!=null)updateResult.setText("No verified current test update offer.");}
+        if(application!=null&&!suspended){application.suspend();suspended=true;selectedSchedule=null;scheduleSearchAvailable(false);++generation;++updateGeneration;if(updatePending!=null)updatePending.cancel(true);if(updateResult!=null)updateResult.setText("No verified current test update offer.");}
         super.onPause();
     }
 

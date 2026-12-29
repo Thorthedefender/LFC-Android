@@ -34,16 +34,31 @@ public final class Round4ScheduleContentTest {
             check("UTC start-day groups",current.body.contains("2027-01-01 (UTC)")&&current.body.contains("2027-01-02 (UTC)"));
             check("exact crossing-midnight end",current.body.contains("2027-01-02T00:30:00.000Z"));
             check("returned session count",current.status.contains("2 of 2 published sessions"));
+            ScheduleContent searched=current.search("EARLY  room");
+            check("case-insensitive multi-term title and room",searched.body.contains("Early session")&&!searched.body.contains("Later session"));
+            check("count retains full source total",searched.status.contains("1 of 1 matching sessions (2 published sessions total)"));
+            check("summary searchable",current.search("later summary").body.contains("Later session"));
+            check("no-match distinct",current.search("not here").body.equals("No published sessions match your search.")&&current.search("not here").status.contains("0 of 0 matching sessions"));
+            check("clear restores original projection",searched.search("").body.equals(current.body)&&searched.search("").status.equals(current.status));
+            check("unicode whitespace blank clears",current.search("\u00a0").body.equals(current.body));
+            boolean denied=false;try{current.search("x".repeat(101));}catch(IllegalArgumentException expected){denied=true;}
+            check("overlong query denied",denied);
+            ScheduleContent unicode=new ScheduleContent(cache.save(EVENT,fixture(List.of(row(4,"Café","2027-01-02T16:00:00.000Z","2027-01-02T17:00:00.000Z","Fixture"))),1000));
+            check("canonical equivalence",unicode.search("CAFE\u0301").body.contains("Café"));
+            cache.save(EVENT,fixture(List.of(later,early)),1000);
             ScheduleContent offline=new ScheduleContent(cache.load(EVENT,1001));
             check("offline claim retained",offline.status.contains("not current")&&offline.body.equals(current.body));
+            check("filtered cache stays explicitly offline",offline.search("EARLY").status.contains("not current")&&offline.search("EARLY").body.contains("Early session"));
             List<String> oversized=new ArrayList<>();
             for(int i=0;i<150;i++)oversized.add(row(i+20,"Fixture session "+i,"2027-01-02T16:00:00.000Z","2027-01-02T17:00:00.000Z","v".repeat(500)));
             ScheduleContent bounded=new ScheduleContent(cache.save(EVENT,fixture(oversized),1002));
             check("strict body bound",bounded.body.length()<=60000);
             check("omissions disclosed",bounded.status.contains("150 published sessions")&&bounded.status.contains("preview limited"));
+            check("filter before display bound",bounded.search("Fixture session 149").body.contains("Fixture session 149")&&bounded.search("Fixture session 149").status.contains("150 published sessions total"));
             check("whole rows only",bounded.body.endsWith("\n\n"));
             ScheduleContent empty=new ScheduleContent(cache.save(EVENT,fixture(List.of()),1003));
             check("empty explicit",empty.body.equals("No published sessions.")&&empty.status.contains("0 of 0 published sessions"));
+            check("empty publication distinct during search",empty.search("test").body.equals("No published sessions."));
         } finally {
             Files.deleteIfExists(dir.resolve(EVENT+".schedule"));Files.deleteIfExists(dir);
         }
