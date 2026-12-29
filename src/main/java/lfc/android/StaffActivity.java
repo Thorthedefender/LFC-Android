@@ -318,7 +318,7 @@ public final class StaffActivity extends Activity {
                 shiftProjection=value;shiftUntil=android.os.SystemClock.elapsedRealtime()+30000;
                 ArrayAdapter<StaffShifts.Shift> adapter=new ArrayAdapter<>(StaffActivity.this,android.R.layout.simple_spinner_item,value.shifts);
                 adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);shifts.setAdapter(adapter);renderShift();
-                status.setText(value.limited?"Limited owning shift projection. Requests disabled.":value.shifts.isEmpty()?"No accessible shifts.":"Current scoped shifts loaded; select a shift for review.");
+                status.setText(value.directoryStatus());
             }});
     }
     private void apply(){

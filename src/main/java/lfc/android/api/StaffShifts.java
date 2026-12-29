@@ -22,13 +22,14 @@ public final class StaffShifts {
             if(starts.compareTo(ends)>=0||!(row.get("capacity") instanceof Long))throw denied();
             capacity=(Long)row.get("capacity");if(capacity<1||capacity>100)throw denied();
         }
-        @Override public String toString(){return name+" • "+starts.substring(0,10)+" "+starts.substring(11,16)+" UTC";}
-        public String detail(){return name+"\n"+starts+" to "+ends+" UTC\nCapacity maximum: "+capacity+" (not open places)\nShift reference: "+id;}
+        @Override public String toString(){return name+" • "+starts.substring(0,10)+" "+starts.substring(11,16)+" UTC · "+id;}
+        public String detail(){return name+"\n"+starts+" to "+ends+" UTC\nCapacity maximum: "+capacity+" (not open places)\nDepartment reference: "+department+"\nShift reference: "+id;}
         public boolean same(Shift other){return other!=null&&id.equals(other.id)&&department.equals(other.department)&&name.equals(other.name)&&starts.equals(other.starts)&&ends.equals(other.ends)&&capacity==other.capacity;}
     }
     public static final class View{
         public final List<Shift> shifts;public final boolean limited;
         private View(List<Shift> rows,boolean limited){shifts=Collections.unmodifiableList(rows);this.limited=limited;}
+        public String directoryStatus(){return "Shifts shown: "+shifts.size()+". "+(limited?"Limited owning shift projection. Requests disabled.":shifts.isEmpty()?"No accessible shifts.":"Current scoped shifts loaded; select a shift for review.");}
         public Shift current(String id){for(Shift row:shifts)if(row.id.equals(id))return row;return null;}
         public boolean matches(Shift selected){return !limited&&selected!=null&&selected.same(current(selected.id));}
     }
@@ -54,6 +55,8 @@ public final class StaffShifts {
             Map<?,?> root=object(raw);exact(root,"items");Object rows=root.get("items");if(!(rows instanceof List))throw denied();
             List<?> values=(List<?>)rows;List<Shift> out=new ArrayList<>();Set<String> ids=new HashSet<>();
             for(int i=0;i<Math.min(values.size(),100);i++){Shift row=new Shift(object(values.get(i)));if(!ids.add(row.id))throw denied();out.add(row);}
+            // Sort only the already retained subset; the completeness hold is unchanged.
+            Collections.sort(out,(a,b)->{int byStart=a.starts.compareTo(b.starts);return byStart!=0?byStart:a.id.compareTo(b.id);});
             return new View(out,values.size()>100);
         }catch(RuntimeException invalid){throw new IOException("Invalid current shift projection");}
     }
