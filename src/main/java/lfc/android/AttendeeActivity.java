@@ -308,7 +308,8 @@ public final class AttendeeActivity extends Activity {
     private void clearCache(){if(badgeCache!=null)badgeCache.clear();cachedOrder=null;cachedHold=null;cachedSlot=0;}
     private void closeWallet(){clearCache();if(badgeCache!=null)badgeCache.close();badgeCache=null;if(cacheKey!=null)cacheKey.close();cacheKey=null;badgeVerifier=null;}
     private void history(){
-        wallet.clearDetails();
+        if(busy||!active)return;
+        wallet.beginHistoryRefresh();
         run(new Task<AttendeeFlow.History>(){public AttendeeFlow.History run()throws Exception{clearCache();return flow.orderHistory();}},
             new Done<AttendeeFlow.History>(){public void accept(AttendeeFlow.History history){try{wallet.showOrders(WalletData.orders(history.orders),history.truncated);}catch(java.io.IOException invalid){throw new IllegalStateException("Invalid history",invalid);}}});
     }

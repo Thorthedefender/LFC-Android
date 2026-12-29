@@ -11,7 +11,7 @@ public final class WalletData {
     public static final class Order {
         public final String id,state;public final long total;
         Order(Map<?,?> row)throws IOException{id=RegistrationTransport.id(text(row,"order_id",36));state=text(row,"state",40);total=amount(row,"total_minor");if(!("pending".equals(state)||"confirmed".equals(state)||"cancelled".equals(state)||"expired".equals(state)))throw new IOException("Invalid order state");}
-        @Override public String toString(){return state.substring(0,1).toUpperCase(java.util.Locale.ROOT)+state.substring(1)+" • "+AttendeeFlow.money(total)+" • "+id.substring(id.length()-8);}
+        @Override public String toString(){return state.substring(0,1).toUpperCase(java.util.Locale.ROOT)+state.substring(1)+" • "+AttendeeFlow.money(total)+" • "+id;}
     }
     public static final class Slot {
         public final String hold;public final int number;
@@ -20,6 +20,27 @@ public final class WalletData {
     }
     public static List<Order> orders(List<Map<?,?>> rows)throws IOException{
         List<Order> out=new ArrayList<>();java.util.HashSet<String> seen=new java.util.HashSet<>();if(rows.size()>100)throw new IOException("Too many orders");for(Map<?,?> row:rows){Order order=new Order(row);if(!seen.add(order.id))throw new IOException("Duplicate order");out.add(order);}return java.util.Collections.unmodifiableList(out);
+    }
+    /** Presentation only: count the returned rows, never infer unseen orders. */
+    public static String historySummary(List<Order> rows,boolean truncated){
+        if(rows.isEmpty())return truncated?"Limited provider history: no orders shown.":"No own orders found in last returned history.";
+        int pending=0,confirmed=0,cancelled=0,expired=0;
+        for(Order order:rows){
+            switch(order.state){
+                case "pending":pending++;break;
+                case "confirmed":confirmed++;break;
+                case "cancelled":cancelled++;break;
+                case "expired":expired++;break;
+                default:throw new IllegalArgumentException("Unknown order state");
+            }
+        }
+        return (truncated?"Limited provider history: ":"Last returned history: ")+rows.size()+(rows.size()==1?" order":" orders")+
+            (truncated?" shown":"")+" — "+confirmed+" confirmed, "+pending+" pending, "+cancelled+" cancelled, "+expired+" expired."+
+            "\nSelect an order to view its receipt.";
+    }
+    public static int orderIndex(List<Order> rows,String id){
+        if(id!=null)for(int i=0;i<rows.size();i++)if(id.equals(rows.get(i).id))return i;
+        return -1;
     }
     public static List<Slot> slots(List<Map<?,?>> rows)throws IOException{
         if(rows.size()>20)throw new IOException("Invalid ticket rows");
