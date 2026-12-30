@@ -21,5 +21,15 @@ public final class Round4WalletHistoryTest {
         check(WalletData.historySummary(Collections.emptyList(),true).contains("Limited"),"empty limited history is not claimed complete");
         check(WalletData.orderIndex(rows,id(2))==1&&WalletData.orderIndex(rows,id(9))==-1&&WalletData.orderIndex(rows,null)==-1,"refresh preserves only exact available selection");
         check(rows.get(0).id.equals(id(1))&&rows.get(4).id.equals(id(5)),"display keeps provider order");
+        String first="12345678-0000-4000-8000-000000000001",second="12345678-0000-4000-8000-000000000002";
+        Map<String,Object> firstHold=new LinkedHashMap<>(),secondHold=new LinkedHashMap<>();
+        firstHold.put("hold_id",first); firstHold.put("quantity",2L);
+        secondHold.put("hold_id",second); secondHold.put("quantity",1L);
+        List<WalletData.Slot> slots=WalletData.slots(Arrays.asList(firstHold,secondHold));
+        check(!slots.get(0).toString().equals(slots.get(2).toString()),"same-prefix ticket slots distinguishable");
+        check(slots.get(0).toString().contains(first)&&slots.get(2).toString().contains(second),"full existing hold references shown");
+        check(slots.get(0).toString().startsWith("Slot 1")&&slots.get(1).toString().startsWith("Slot 2")&&slots.get(2).toString().startsWith("Slot 3"),"visible position unique within returned list");
+        check(slots.get(0).hold.equals(first)&&slots.get(0).number==1&&slots.get(1).hold.equals(first)&&slots.get(1).number==2&&slots.get(2).hold.equals(second)&&slots.get(2).number==1,"original hold and ticket number preserved");
+        check(WalletData.slots(Collections.emptyList()).isEmpty(),"empty ticket slot list remains empty");
     }
 }

@@ -15,8 +15,10 @@ public final class WalletData {
     }
     public static final class Slot {
         public final String hold;public final int number;
-        Slot(String h,int n){hold=h;number=n;}
-        @Override public String toString(){return "Ticket "+number+" — "+hold.substring(0,8);}
+        private final int displayPosition;
+        Slot(String h,int n,int position){hold=h;number=n;displayPosition=position;}
+        /** Position within the returned list is presentation only; never changes the ticket reference. */
+        @Override public String toString(){return "Slot "+displayPosition+" • Ticket "+number+" • "+hold;}
     }
     public static List<Order> orders(List<Map<?,?>> rows)throws IOException{
         List<Order> out=new ArrayList<>();java.util.HashSet<String> seen=new java.util.HashSet<>();if(rows.size()>100)throw new IOException("Too many orders");for(Map<?,?> row:rows){Order order=new Order(row);if(!seen.add(order.id))throw new IOException("Duplicate order");out.add(order);}return java.util.Collections.unmodifiableList(out);
@@ -47,7 +49,7 @@ public final class WalletData {
         List<Slot> out=new ArrayList<>();
         for(Map<?,?> row:rows){String hold=RegistrationTransport.id(text(row,"hold_id",36));long quantity=amount(row,"quantity");
             if(quantity<1||quantity>10)throw new IOException("Invalid ticket slots");
-            for(int n=1;n<=quantity;n++)out.add(new Slot(hold,n));}
+            for(int n=1;n<=quantity;n++)out.add(new Slot(hold,n,out.size()+1));}
         return out;
     }
     private static String text(Map<?,?> values,String key,int max)throws IOException{
