@@ -31,5 +31,23 @@ public final class Round4WalletHistoryTest {
         check(slots.get(0).toString().startsWith("Slot 1")&&slots.get(1).toString().startsWith("Slot 2")&&slots.get(2).toString().startsWith("Slot 3"),"visible position unique within returned list");
         check(slots.get(0).hold.equals(first)&&slots.get(0).number==1&&slots.get(1).hold.equals(first)&&slots.get(1).number==2&&slots.get(2).hold.equals(second)&&slots.get(2).number==1,"original hold and ticket number preserved");
         check(WalletData.slots(Collections.emptyList()).isEmpty(),"empty ticket slot list remains empty");
+        Map<String,Object> receipt=new LinkedHashMap<>();
+        receipt.put("order_id",id(1));receipt.put("currency","USD");
+        receipt.put("receipt_available",true);receipt.put("status_label","Confirmed");receipt.put("payment_status","captured");
+        for(String field:new String[]{"subtotal_minor","discount_minor","tax_minor","fee_minor","total_minor","captured_minor","refunded_minor","net_paid_minor"})receipt.put(field,0L);
+        receipt.put("subtotal_minor",3000L);receipt.put("discount_minor",500L);
+        receipt.put("total_minor",2500L);receipt.put("captured_minor",2500L);receipt.put("net_paid_minor",2500L);
+        Map<String,Object> line=new LinkedHashMap<>();
+        line.put("label","Fixture weekend ticket");line.put("quantity",2L);
+        line.put("subtotal_minor",3000L);line.put("discount_minor",500L);line.put("total_minor",2500L);
+        receipt.put("items",Arrays.asList(line));
+        String rendered=WalletData.receipt(receipt,id(1));
+        check(rendered.contains("Line subtotal: USD 30.00")&&rendered.contains("Discount: USD 5.00")&&rendered.contains("Line total: USD 25.00"),"recorded line amounts visible separately");
+        receipt.put("items",Collections.emptyList());
+        check(WalletData.receipt(receipt,id(1)).contains("No recorded receipt line items."),"empty receipt lines explicit");
+        receipt.put("receipt_available",false);
+        String pending=WalletData.receipt(receipt,id(1));
+        check(pending.contains("Receipt not yet available.")&&!pending.contains("No recorded receipt line items.")&&!pending.contains("Authoritative TEST receipt"),"unavailable receipt does not claim line or amount evidence");
+
     }
 }

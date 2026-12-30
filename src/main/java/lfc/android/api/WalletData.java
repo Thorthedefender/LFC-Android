@@ -64,10 +64,14 @@ public final class WalletData {
         if(!Boolean.TRUE.equals(row.get("receipt_available")))return result+"\nReceipt not yet available.";
         StringBuilder s=new StringBuilder(result+"\nAuthoritative TEST receipt\n");
         Object items=row.get("items");if(!(items instanceof List)||((List<?>)items).size()>20)throw new IOException("Invalid receipt lines");
+        if(((List<?>)items).isEmpty())s.append("No recorded receipt line items.\n");
         for(Object item:(List<?>)items){
             if(!(item instanceof Map))throw new IOException("Invalid receipt item");
             Map<?,?> r=(Map<?,?>)item;
-            s.append(text(r,"label",100)).append(" × ").append(amount(r,"quantity")).append(" • ").append(AttendeeFlow.money(amount(r,"total_minor"))).append('\n');
+            s.append(text(r,"label",100)).append(" × ").append(amount(r,"quantity")).append('\n')
+                .append("Line subtotal: ").append(AttendeeFlow.money(amount(r,"subtotal_minor"))).append('\n')
+                .append("Discount: ").append(AttendeeFlow.money(amount(r,"discount_minor"))).append('\n')
+                .append("Line total: ").append(AttendeeFlow.money(amount(r,"total_minor"))).append('\n');
         }
         for(String field:new String[]{"subtotal_minor","discount_minor","tax_minor","fee_minor","total_minor","captured_minor","refunded_minor","net_paid_minor"}){
             s.append(field.replace("_minor","").replace('_',' ')).append(": ").append(AttendeeFlow.money(amount(row,field))).append('\n');
