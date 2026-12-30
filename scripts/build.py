@@ -101,7 +101,7 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
         notice=(qrroot/"QrCode.java").read_bytes().split(b"*/",1)[0]+b"*/\n"
         if mode=="portable":
             subprocess.run([*java_compiler(),"-source","8","-target","8","-Xlint:none","-d",str(classes),*(str(p) for p in qrfiles)],check=True,timeout=120)
-        sources=[str(upstream),str(ROOT/"src/main/java/lfc/android/AppConfig.java"),str(ROOT/"src/main/java/lfc/android/PublicApplication.java"),str(ROOT/"src/main/java/lfc/android/MobileShell.java"),str(ROOT/"src/main/java/lfc/android/ScheduleContent.java"),str(ROOT/"src/main/java/lfc/android/EditorialContent.java"),str(ROOT/"src/main/java/lfc/android/PublicFeed.java"),str(ROOT/"src/main/java/lfc/android/NoticeInbox.java"),str(ROOT/"src/main/java/lfc/android/GalleryContent.java")]
+        sources=[str(upstream),str(ROOT/"src/main/java/lfc/android/AppConfig.java"),str(ROOT/"src/main/java/lfc/android/PublicApplication.java"),str(ROOT/"src/main/java/lfc/android/MobileShell.java"),str(ROOT/"src/main/java/lfc/android/ScheduleContent.java"),str(ROOT/"src/main/java/lfc/android/ScheduleSearchFold.java"),str(ROOT/"src/main/java/lfc/android/EditorialContent.java"),str(ROOT/"src/main/java/lfc/android/PublicFeed.java"),str(ROOT/"src/main/java/lfc/android/NoticeInbox.java"),str(ROOT/"src/main/java/lfc/android/GalleryContent.java")]
         sources.extend(str(p) for p in sorted((ROOT/"src/main/java/lfc/android/api").glob("*.java")))
         sources.extend(str(p) for p in sorted((ROOT/"src/main/java/lfc/update").glob("*.java")))
         sources.append(str(ROOT/"src/main/java/lfc/bench/BenchProfile.java"))

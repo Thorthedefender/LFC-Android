@@ -45,6 +45,17 @@ public final class Round4ScheduleContentTest {
             check("overlong query denied",denied);
             ScheduleContent unicode=new ScheduleContent(cache.save(EVENT,fixture(List.of(row(4,"Café","2027-01-02T16:00:00.000Z","2027-01-02T17:00:00.000Z","Fixture"))),1000));
             check("canonical equivalence",unicode.search("CAFE\u0301").body.contains("Café"));
+            ScheduleContent international=new ScheduleContent(cache.save(EVENT,fixture(List.of(
+                row(5,"Straße panel","2027-01-02T16:00:00.000Z","2027-01-02T17:00:00.000Z","German"),
+                row(6,"ΟΣ","2027-01-02T16:00:00.000Z","2027-01-02T17:00:00.000Z","Greek"),
+                row(7,"Oﬃce workshop","2027-01-02T16:00:00.000Z","2027-01-02T17:00:00.000Z","Ligature"),
+                row(8,"Istanbul session","2027-01-02T16:00:00.000Z","2027-01-02T17:00:00.000Z","Plain I"),
+                row(9,"İstanbul arts","2027-01-02T16:00:00.000Z","2027-01-02T17:00:00.000Z","Dotted I"))),1000));
+            check("German full case fold",international.search("STRASSE").body.contains("Straße panel"));
+            check("Greek sigma folding",international.search("οσ").body.contains("ΟΣ"));
+            check("ligature full case fold",international.search("office").body.contains("Oﬃce workshop"));
+            check("dotless i stays distinct",international.search("ıstanbul").body.equals("No published sessions match your search."));
+            check("dotted i retains accent",international.search("i\u0307stanbul").body.contains("İstanbul arts")&&!international.search("i\u0307stanbul").body.contains("Istanbul session"));
             cache.save(EVENT,fixture(List.of(later,early)),1000);
             ScheduleContent offline=new ScheduleContent(cache.load(EVENT,1001));
             check("offline claim retained",offline.status.contains("not current")&&offline.body.equals(current.body));

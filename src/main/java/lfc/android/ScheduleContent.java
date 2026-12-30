@@ -3,8 +3,6 @@ package lfc.android;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Locale;
-import java.text.Normalizer;
 import lfc.android.api.PublicSchedule;
 import lfc.android.api.PublicScheduleCache;
 
@@ -18,7 +16,7 @@ public final class ScheduleContent {
     public ScheduleContent(PublicScheduleCache.Snapshot snapshot){this(snapshot,"");}
     public ScheduleContent search(String query){return new ScheduleContent(snapshot,query);}
     private static String normalize(String value){
-        return Normalizer.normalize(value,Normalizer.Form.NFC).toLowerCase(Locale.ROOT);
+        return ScheduleSearchFold.fold(value);
     }
     private ScheduleContent(PublicScheduleCache.Snapshot snapshot,String query){
         if(query==null||query.length()>MAX_QUERY)throw new IllegalArgumentException("Invalid schedule search");
