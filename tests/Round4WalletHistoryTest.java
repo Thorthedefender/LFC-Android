@@ -31,6 +31,8 @@ public final class Round4WalletHistoryTest {
         check(slots.get(0).toString().startsWith("Slot 1")&&slots.get(1).toString().startsWith("Slot 2")&&slots.get(2).toString().startsWith("Slot 3"),"visible position unique within returned list");
         check(slots.get(0).hold.equals(first)&&slots.get(0).number==1&&slots.get(1).hold.equals(first)&&slots.get(1).number==2&&slots.get(2).hold.equals(second)&&slots.get(2).number==1,"original hold and ticket number preserved");
         check(WalletData.slots(Collections.emptyList()).isEmpty(),"empty ticket slot list remains empty");
+        try{WalletData.slots(Arrays.asList(firstHold,firstHold));throw new AssertionError("Duplicate owning hold accepted");}
+        catch(java.io.IOException expected){System.out.println("PASS duplicate owning hold denied");}
         Map<String,Object> receipt=new LinkedHashMap<>();
         receipt.put("order_id",id(1));receipt.put("currency","USD");
         receipt.put("receipt_available",true);receipt.put("status","confirmed");receipt.put("status_label","Confirmed");receipt.put("payment_status","captured");

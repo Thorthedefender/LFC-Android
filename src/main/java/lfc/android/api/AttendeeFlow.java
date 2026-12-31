@@ -195,6 +195,13 @@ public final class AttendeeFlow implements AutoCloseable {
     }
     public List<Map<?,?>> history()throws IOException{return orderHistory().orders;}
     public Map<String,Object> receipt(String order)throws IOException{guard();return client.receipt(order);}
+    public WalletData.ReviewedReceipt walletReceipt(String order)throws IOException{
+        guard();Map<String,Object> receipt=client.receipt(order);
+        // Validate the owning receipt before requesting separate ticket lines.
+        WalletData.receipt(receipt,order);
+        Map<String,Object> lines=Boolean.TRUE.equals(receipt.get("receipt_available"))?client.orderLines(order):null;
+        return WalletData.reviewedReceipt(receipt,order,lines);
+    }
     public List<Map<?,?>> lines(String order)throws IOException{
         guard();Object rows=client.orderLines(order).get("lines");
         if(!(rows instanceof List)||((List<?>)rows).size()>20)throw new IOException("Invalid order lines");

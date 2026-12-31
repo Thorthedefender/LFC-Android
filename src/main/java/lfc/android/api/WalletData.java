@@ -46,12 +46,55 @@ public final class WalletData {
     }
     public static List<Slot> slots(List<Map<?,?>> rows)throws IOException{
         if(rows.size()>20)throw new IOException("Invalid ticket rows");
-        List<Slot> out=new ArrayList<>();
+        List<Slot> out=new ArrayList<>();java.util.HashSet<String> seen=new java.util.HashSet<>();
         for(Map<?,?> row:rows){String hold=RegistrationTransport.id(text(row,"hold_id",36));long quantity=amount(row,"quantity");
+            if(!seen.add(hold))throw new IOException("Duplicate owning hold");
             if(quantity<1||quantity>10)throw new IOException("Invalid ticket slots");
             for(int n=1;n<=quantity;n++)out.add(new Slot(hold,n,out.size()+1));}
         return out;
     }
+    public static final class ReviewedReceipt {
+        public final String text;
+        public final List<Slot> slots;
+        private ReviewedReceipt(String text,List<Slot> slots){
+            this.text=text;this.slots=java.util.Collections.unmodifiableList(new ArrayList<>(slots));
+        }
+    }
+    /** Keep a valid receipt visible but hold ticket choices when the two
+     * owning projections disagree. The receipt does not contain hold IDs;
+     * both providers return lines in hold-ID order. Compare quantity sequence
+     * and exact order/state; final admission remains Registration's decision. */
+    public static ReviewedReceipt reviewedReceipt(Map<?,?> receipt,String order,Map<?,?> lines)throws IOException{
+        String rendered=receipt(receipt,order);
+        List<Slot> empty=java.util.Collections.emptyList();
+        if(!Boolean.TRUE.equals(receipt.get("receipt_available")))return new ReviewedReceipt(rendered,empty);
+        try{
+            if(lines==null||lines.size()!=3||!order.equals(lines.get("order_id"))||
+                    !receipt.get("status").equals(lines.get("state")))throw new IOException("Inconsistent order lines");
+            Object rows=lines.get("lines"),items=receipt.get("items");
+            if(!(rows instanceof List)||!(items instanceof List)||((List<?>)rows).size()!=((List<?>)items).size()
+                    ||((List<?>)rows).size()>20)throw new IOException("Inconsistent order lines");
+            List<Map<?,?>> exact=new ArrayList<>();
+            String previous=null;
+            for(int i=0;i<((List<?>)rows).size();i++){
+                Object raw=((List<?>)rows).get(i),item=((List<?>)items).get(i);
+                if(!(raw instanceof Map)||!(item instanceof Map))throw new IOException("Invalid order lines");
+                Map<?,?> row=(Map<?,?>)raw;
+                String hold=RegistrationTransport.id(text(row,"hold_id",36));
+                if(row.size()!=2||(previous!=null&&previous.compareTo(hold)>=0)||
+                        amount(row,"quantity")!=amount((Map<?,?>)item,"quantity"))
+                    throw new IOException("Inconsistent order lines");
+                previous=hold;exact.add(row);
+            }
+            List<Slot> choices=slots(exact);
+            if(receiptAmount(receipt,"refunded_minor")>0)
+                return new ReviewedReceipt(rendered+"\nRegistration-System must review admission after a refund.",empty);
+            return new ReviewedReceipt(rendered,choices);
+        }catch(IOException|IllegalArgumentException invalid){
+            return new ReviewedReceipt(rendered+"\nBadge choices unavailable; refresh this order.",empty);
+        }
+    }
+
     private static String text(Map<?,?> values,String key,int max)throws IOException{
         Object v=values.get(key);if(!(v instanceof String)||((String)v).isEmpty()||((String)v).length()>max)throw new IOException("Invalid wallet information");return (String)v;
     }

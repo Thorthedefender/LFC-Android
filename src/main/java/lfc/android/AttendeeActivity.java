@@ -15,7 +15,6 @@ import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.BooleanSupplier;
@@ -330,9 +329,8 @@ public final class AttendeeActivity extends Activity {
     private void receipt(){
         WalletData.Order row=wallet.selected();if(row==null)return;final String id=row.id;wallet.clearDetails();
         run(new Task<ReceiptResult>(){public ReceiptResult run()throws Exception{
-            clearCache();Map<String,Object> view=flow.receipt(id);String receipt=WalletData.receipt(view,id);
-            List<WalletData.Slot> slots=Boolean.TRUE.equals(view.get("receipt_available"))?WalletData.slots(flow.lines(id)):java.util.Collections.<WalletData.Slot>emptyList();
-            return new ReceiptResult(id,receipt,slots);
+            clearCache();WalletData.ReviewedReceipt result=flow.walletReceipt(id);
+            return new ReceiptResult(id,result.text,result.slots);
         }},new Done<ReceiptResult>(){public void accept(ReceiptResult result){wallet.showReceipt(result.order,result.receipt,result.slots);}});
     }
     private static final class BadgeResult{
