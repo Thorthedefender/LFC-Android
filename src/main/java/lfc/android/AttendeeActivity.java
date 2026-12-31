@@ -285,7 +285,7 @@ public final class AttendeeActivity extends Activity {
         run(new Task<AttendeeFlow.Review>(){public AttendeeFlow.Review run()throws Exception{return flow.prepare(pendingTier,pendingQuantity,pendingDiscount);}},
             new Done<AttendeeFlow.Review>(){public void accept(AttendeeFlow.Review result){
                 review=result;if(!result.paymentRequired())terminal=true;reviewText.setText("Order "+result.order+"\nProvider total: "+AttendeeFlow.money(result.total)+"\nState: "+result.state+
-                    (result.paymentRequired()?"\nReview amount then confirm synthetic payment.":"\nNo payment is required."));
+                    ("\n"+result.nextStep()));
             }});
     }
     private void promptPayment(){

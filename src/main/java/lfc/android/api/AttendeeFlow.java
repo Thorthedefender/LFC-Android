@@ -62,9 +62,22 @@ public final class AttendeeFlow implements AutoCloseable {
         Review(Map<?,?> data,String expected)throws IOException{
             order=text(data,"order_id",36);state=text(data,"state",40);total=number(data,"total_minor");
             if(!expected.equals(order)||!"USD".equals(data.get("currency"))||
-                    !("pending".equals(state)||"confirmed".equals(state)))throw new IOException("Order review unavailable");
+                    !("pending".equals(state)||"confirmed".equals(state)||closedState(state))||total>9007199254740991L)
+                throw new IOException("Order review unavailable");
         }
+        static Review checkout(Map<?,?> data,String expectedOrder,String expectedCart)throws IOException{
+            Review review=new Review(data,expectedOrder);
+            if(!expectedCart.equals(data.get("cart_id"))||("pending".equals(review.state)&&review.total==0))
+                throw new IOException("Order review does not match exact checkout");
+            return review;
+        }
+        private static boolean closedState(String state){return "cancelled".equals(state)||"expired".equals(state);}
         public boolean paymentRequired(){return "pending".equals(state)&&total>0;}
+        public String nextStep(){
+            if(paymentRequired())return "Review amount then confirm synthetic payment.";
+            if(closedState(state))return "This order is "+state+". Verify the exact final receipt before starting another checkout.";
+            return "Owning order already confirmed. Verify its final receipt before starting another checkout.";
+        }
     }
     /** Bounded authoritative history, including whether the provider omitted rows. */
     public static final class History {
@@ -149,7 +162,7 @@ public final class AttendeeFlow implements AutoCloseable {
         if(a.stage==0){guard();state(client.reserve(a.hold,a.tier,a.count,a.discount),"status","held");a.stage=1;}
         if(a.stage==1){guard();state(client.createCart(a.cart),"state","created");a.stage=2;}
         if(a.stage==2){guard();state(client.addHold(a.cart,a.hold),"state","added");a.stage=3;}
-        if(a.stage==3){guard();a.review=new Review(client.checkout(a.cart,a.order),a.order);a.stage=4;}
+        if(a.stage==3){guard();a.review=Review.checkout(client.checkout(a.cart,a.order),a.order,a.cart);a.stage=4;}
         return a.review;
     }
     /** No caller can initiate synthetic payment without the reviewed order and explicit confirmation. */
@@ -174,6 +187,7 @@ public final class AttendeeFlow implements AutoCloseable {
         if(!review.order.equals(row.get("order_id"))||!"USD".equals(row.get("currency"))||number(row,"total_minor")!=review.total||
                 !(row.get("receipt_available") instanceof Boolean))throw new IOException("Invalid final order receipt");
         String status=text(row,"status",40),payment=text(row,"payment_status",40);
+        if(Review.closedState(review.state)&&!review.state.equals(status))throw new UnresolvedOrderException();
         long total=review.total,captured=number(row,"captured_minor"),refunded=number(row,"refunded_minor"),net=number(row,"net_paid_minor");
         if(captured>total||refunded>captured||net!=captured-refunded)throw new IOException("Inconsistent owning payment amounts");
         boolean confirmed="confirmed".equals(status)&&Boolean.TRUE.equals(row.get("receipt_available"));
