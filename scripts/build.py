@@ -169,7 +169,7 @@ def build(candidate,out,mode,android_sdk=None,build_tools=None,test_feed=None,te
                     "new java.util.function.LongSupplier(){public long getAsLong(){return base+(android.os.SystemClock.elapsedRealtime()-start)/1000L;}});")
             attendee_config.write_text("package lfc.android; final class FixtureAttendeeConfig { static boolean enabled(){return "+str(attendee_args is not None).lower()+";} static boolean badgeEnabled(){return "+str(badge_args is not None).lower()+";} static lfc.android.api.AttendeeClient open() throws Exception {return "+attendee_expression+";} static lfc.android.api.BadgeDisplay badge() throws Exception {"+badge_expression+"} }")
             sources.append(str(attendee_config))
-            sources.extend(str(ROOT/"src/main/java/lfc/android"/name) for name in ("StaffActivity.java","StaffDeviceStore.java","StaffCamera.java","StaffDeskView.java","StaffOperationsView.java","StaffWorkboardView.java","WorkboardContent.java"))
+            sources.extend(str(ROOT/"src/main/java/lfc/android"/name) for name in ("StaffActivity.java","StaffDeviceStore.java","StaffCamera.java","StaffDeskView.java","StaffOperationsView.java","StaffOperationsContent.java","StaffWorkboardView.java","WorkboardContent.java"))
             native_staff_config=work/"FixtureStaffConfig.java"
             staff_args=None
             if test_staff is not None:
