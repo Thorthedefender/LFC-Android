@@ -1,6 +1,7 @@
-"""Render actual Reg owning TEST receipt projections through compiled Android wallet.
+"""Check actual Reg owning TEST receipt projections through compiled Android wallet and checkout.
 
 Usage: python tests/round4_receipt_provider_witness.py EXACT_REG_CHECKOUT FOUNDATION_CANDIDATE JAVA_CLASSES
+JAVA_CLASSES must include Round4ReceiptConsistencyTest and Round4CheckoutReconciliationTest.
 A disposable migrated database is populated with synthetic rows, not live payment calls.
 """
 import json
@@ -52,6 +53,7 @@ def main(reg,foundation,classes):
                 db.execute("INSERT INTO ticket_tiers VALUES(?,?,?,?,?,?,?,?,?)",
                     (tier,scope.org_id,scope.event_id,pool,"Synthetic ticket",1000,START,END,"verified-attendee"))
             portal=Portal(auth,clock=lambda:NOW)
+            failures=[]
             for label,state,total,pay,captured,refunded in (
                 ("pending","pending",1000,None,0,0),
                 ("free","confirmed",0,None,0,0),
@@ -78,6 +80,14 @@ def main(reg,foundation,classes):
                     capture_output=True,text=True,timeout=10,check=True)
                 assert "PASS actual owning receipt rendered" in result.stdout
                 print("PASS actual Reg projection:",label)
+                reconciliation=subprocess.run(["java","-cp",str(classes),"lfc.android.api.Round4CheckoutReconciliationTest",str(fixture),label],
+                    capture_output=True,text=True,timeout=10)
+                print(reconciliation.stdout,end="")
+                if reconciliation.returncode:
+                    failures.append(label)
+                    print(reconciliation.stderr,end="")
+            if failures:
+                raise AssertionError("Checkout reconciliation failures: "+", ".join(failures))
     return 0
 
 if __name__=="__main__":

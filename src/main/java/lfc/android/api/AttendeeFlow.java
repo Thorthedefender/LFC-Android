@@ -155,20 +155,24 @@ public final class AttendeeFlow implements AutoCloseable {
     public String finishOrder()throws IOException{
         guard();Attempt a=attempt;
         if(a==null||a.review==null)throw new UnresolvedOrderException();
-        Map<String,Object> row=client.receipt(a.order);
-        if(!a.order.equals(row.get("order_id"))||!"USD".equals(row.get("currency"))||number(row,"total_minor")!=a.review.total||
+        String status=finalState(client.receipt(a.order),a.review);
+        guard();attempt=null;return status;
+    }
+    static String finalState(Map<?,?> row,Review review)throws IOException{
+        if(!review.order.equals(row.get("order_id"))||!"USD".equals(row.get("currency"))||number(row,"total_minor")!=review.total||
                 !(row.get("receipt_available") instanceof Boolean))throw new IOException("Invalid final order receipt");
         String status=text(row,"status",40),payment=text(row,"payment_status",40);
-        long total=a.review.total,captured=number(row,"captured_minor"),refunded=number(row,"refunded_minor"),net=number(row,"net_paid_minor");
+        long total=review.total,captured=number(row,"captured_minor"),refunded=number(row,"refunded_minor"),net=number(row,"net_paid_minor");
         if(captured>total||refunded>captured||net!=captured-refunded)throw new IOException("Inconsistent owning payment amounts");
-        boolean confirmed="confirmed".equals(status)&&Boolean.TRUE.equals(row.get("receipt_available"))&&
-                (("not-required".equals(payment)&&total==0&&captured==0&&refunded==0)||
-                ("captured".equals(payment)&&captured==total&&total>0&&refunded==0)||
-                ("refunded".equals(payment)&&captured==total&&refunded>0));
+        boolean confirmed="confirmed".equals(status)&&Boolean.TRUE.equals(row.get("receipt_available"));
+        // Use the same owning receipt consistency checks as the Wallet before
+        // releasing stable checkout IDs. A partial refund is still captured;
+        // only a complete refund has refunded state. No new payment is made.
+        if(confirmed)WalletData.receipt(row,review.order);
         boolean closed=("cancelled".equals(status)||"expired".equals(status))&&Boolean.FALSE.equals(row.get("receipt_available"))&&captured==0&&refunded==0&&
                 ("unavailable".equals(payment)||"declined".equals(payment)||"voided".equals(payment));
         if(!confirmed&&!closed)throw new UnresolvedOrderException();
-        guard();attempt=null;return status;
+        return status;
     }
     public History orderHistory()throws IOException{
         guard();Map<String,Object> value=client.history();Object orders=value.get("orders"),limited=value.get("truncated");
