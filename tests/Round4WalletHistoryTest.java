@@ -33,7 +33,7 @@ public final class Round4WalletHistoryTest {
         check(WalletData.slots(Collections.emptyList()).isEmpty(),"empty ticket slot list remains empty");
         Map<String,Object> receipt=new LinkedHashMap<>();
         receipt.put("order_id",id(1));receipt.put("currency","USD");
-        receipt.put("receipt_available",true);receipt.put("status_label","Confirmed");receipt.put("payment_status","captured");
+        receipt.put("receipt_available",true);receipt.put("status","confirmed");receipt.put("status_label","Confirmed");receipt.put("payment_status","captured");
         for(String field:new String[]{"subtotal_minor","discount_minor","tax_minor","fee_minor","total_minor","captured_minor","refunded_minor","net_paid_minor"})receipt.put(field,0L);
         receipt.put("subtotal_minor",3000L);receipt.put("discount_minor",500L);
         receipt.put("total_minor",2500L);receipt.put("captured_minor",2500L);receipt.put("net_paid_minor",2500L);

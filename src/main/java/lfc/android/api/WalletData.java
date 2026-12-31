@@ -58,23 +58,50 @@ public final class WalletData {
     private static long amount(Map<?,?> row,String field)throws IOException{
         Object v=row.get(field);if(!(v instanceof Long)||((Long)v)<0)throw new IOException("Invalid receipt amount");return (Long)v;
     }
+    private static long receiptAmount(Map<?,?> row,String field)throws IOException{
+        long value=amount(row,field);
+        if(value>9007199254740991L)throw new IOException("Receipt amount outside supported bound");
+        return value;
+    }
+    private static long add(long a,long b)throws IOException{
+        try{return Math.addExact(a,b);}catch(ArithmeticException overflow){throw new IOException("Receipt amount overflow");}
+    }
+    /** Render only coherent owning amounts; never calculate a replacement for
+     * an invalid receipt or change the owning payment or order state. */
     public static String receipt(Map<?,?> row,String order)throws IOException{
         if(!order.equals(row.get("order_id"))||!"USD".equals(row.get("currency"))||!(row.get("receipt_available") instanceof Boolean))throw new IOException("Wrong receipt scope");
         String result="Order "+order+"\n"+text(row,"status_label",100)+" • "+text(row,"payment_status",40);
         if(!Boolean.TRUE.equals(row.get("receipt_available")))return result+"\nReceipt not yet available.";
+        String payment=text(row,"payment_status",40);
+        long subtotal=receiptAmount(row,"subtotal_minor"),discount=receiptAmount(row,"discount_minor"),
+            tax=receiptAmount(row,"tax_minor"),fee=receiptAmount(row,"fee_minor"),total=receiptAmount(row,"total_minor"),
+            captured=receiptAmount(row,"captured_minor"),refunded=receiptAmount(row,"refunded_minor"),net=receiptAmount(row,"net_paid_minor");
+        boolean coherentPayment=("not-required".equals(payment)&&total==0&&captured==0&&refunded==0)
+            ||("captured".equals(payment)&&total>0&&captured==total&&refunded<captured)
+            ||("refunded".equals(payment)&&total>0&&captured==total&&refunded==captured);
+        if(!"confirmed".equals(row.get("status"))||discount>subtotal||add(add(subtotal-discount,tax),fee)!=total
+            ||captured>total||refunded>captured||captured-refunded!=net||!coherentPayment)
+            throw new IOException("Inconsistent owning receipt");
         StringBuilder s=new StringBuilder(result+"\nAuthoritative TEST receipt\n");
         Object items=row.get("items");if(!(items instanceof List)||((List<?>)items).size()>20)throw new IOException("Invalid receipt lines");
+        long lineSubtotals=0,lineDiscounts=0;
         if(((List<?>)items).isEmpty())s.append("No recorded receipt line items.\n");
         for(Object item:(List<?>)items){
             if(!(item instanceof Map))throw new IOException("Invalid receipt item");
             Map<?,?> r=(Map<?,?>)item;
-            s.append(text(r,"label",100)).append(" × ").append(amount(r,"quantity")).append('\n')
-                .append("Line subtotal: ").append(AttendeeFlow.money(amount(r,"subtotal_minor"))).append('\n')
-                .append("Discount: ").append(AttendeeFlow.money(amount(r,"discount_minor"))).append('\n')
-                .append("Line total: ").append(AttendeeFlow.money(amount(r,"total_minor"))).append('\n');
+            long quantity=amount(r,"quantity"),lineSubtotal=receiptAmount(r,"subtotal_minor"),lineDiscount=receiptAmount(r,"discount_minor"),lineTotal=receiptAmount(r,"total_minor");
+            if(quantity<1||quantity>10||lineDiscount>lineSubtotal||lineSubtotal-lineDiscount!=lineTotal)
+                throw new IOException("Inconsistent owning receipt line");
+            lineSubtotals=add(lineSubtotals,lineSubtotal);lineDiscounts=add(lineDiscounts,lineDiscount);
+            s.append(text(r,"label",100)).append(" × ").append(quantity).append('\n')
+                .append("Line subtotal: ").append(AttendeeFlow.money(lineSubtotal)).append('\n')
+                .append("Discount: ").append(AttendeeFlow.money(lineDiscount)).append('\n')
+                .append("Line total: ").append(AttendeeFlow.money(lineTotal)).append('\n');
         }
+        if(!((List<?>)items).isEmpty()&&(lineSubtotals!=subtotal||lineDiscounts!=discount))
+            throw new IOException("Receipt lines do not match owning totals");
         for(String field:new String[]{"subtotal_minor","discount_minor","tax_minor","fee_minor","total_minor","captured_minor","refunded_minor","net_paid_minor"}){
-            s.append(field.replace("_minor","").replace('_',' ')).append(": ").append(AttendeeFlow.money(amount(row,field))).append('\n');
+            s.append(field.replace("_minor","").replace('_',' ')).append(": ").append(AttendeeFlow.money(receiptAmount(row,field))).append('\n');
         }
         return s.toString();
     }
