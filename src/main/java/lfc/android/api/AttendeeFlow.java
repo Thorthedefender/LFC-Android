@@ -11,18 +11,25 @@ import java.util.function.BooleanSupplier;
 /** Shared native attendee workflow, all mutations owned by Reg, single worker only. */
 public final class AttendeeFlow implements AutoCloseable {
     public static final class Tier {
-        public final String id,name; public final long price,remaining;
+        public final String id,name,eligibility; public final long price,remaining;
         Tier(Map<?,?> data)throws IOException{
-            id=RegistrationTransport.id(text(data,"tier_id",36));name=text(data,"name",100);
+            if(data.size()!=6)throw new IOException("Invalid catalog fields");
+            try{id=RegistrationTransport.id(text(data,"tier_id",36));}
+            catch(IllegalArgumentException invalid){throw new IOException("Invalid catalog identifier");}
+            name=text(data,"name",100);eligibility=text(data,"eligibility",40);
+            if(!("verified-attendee".equals(eligibility)||"terms-v1".equals(eligibility)))
+                throw new IOException("Unknown catalog eligibility");
             price=number(data,"price_minor");remaining=number(data,"remaining");
-            if(!"USD".equals(data.get("currency")))throw new IOException("Unsupported catalog currency");
+            if(!"USD".equals(data.get("currency"))||price>9007199254740991L)throw new IOException("Invalid catalog price or currency");
         }
         /** Advisory limit from this returned catalog row; Reg still rechecks current availability. */
         public int displayedLimit(){return (int)Math.min(10L,remaining);}
-        public String quantityHint(){int limit=displayedLimit();return limit==0
+        private String requirement(){return "verified-attendee".equals(eligibility)?"Verified attendee required":"Registration terms required";}
+        public String quantityHint(){int limit=displayedLimit();return (limit==0
             ?"No tickets currently available in the displayed catalog. Refresh to check again."
-            :"Up to "+limit+(limit==1?" ticket":" tickets")+" in this request. Registration-System rechecks current availability.";}
-        @Override public String toString(){return name+" — "+money(price)+" ("+remaining+" remaining) · "+id;}
+            :"Up to "+limit+(limit==1?" ticket":" tickets")+" in this request. Registration-System rechecks current availability.")
+            +" "+requirement()+". Registration-System checks eligibility.";}
+        @Override public String toString(){return name+" — "+money(price)+" ("+remaining+" remaining) · "+id+" · "+requirement();}
     }
     /** Local catalog display only. Index zero is an explicit non-ticket choice. */
     public static final class CatalogPreview {
@@ -118,8 +125,13 @@ public final class AttendeeFlow implements AutoCloseable {
     /** The typed presentation projection, shared with offline catalog fixtures. */
     public static List<Tier> catalogRows(Object tiers)throws IOException{
         if(!(tiers instanceof List)||((List<?>)tiers).size()>500)throw new IOException("Invalid catalog response");
-        List<Tier> result=new ArrayList<>();
-        for(Object row:(List<?>)tiers){if(!(row instanceof Map))throw new IOException("Invalid catalog row");result.add(new Tier((Map<?,?>)row));}
+        List<Tier> result=new ArrayList<>();java.util.HashSet<String> seen=new java.util.HashSet<>();
+        for(Object row:(List<?>)tiers){
+            if(!(row instanceof Map))throw new IOException("Invalid catalog row");
+            Tier tier=new Tier((Map<?,?>)row);
+            if(!seen.add(tier.id))throw new IOException("Duplicate catalog tier");
+            result.add(tier);
+        }
         return Collections.unmodifiableList(result);
     }
     public Review prepare(String tier,int count,String discount)throws IOException{
