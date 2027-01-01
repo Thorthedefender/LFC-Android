@@ -84,7 +84,7 @@ public final class AttendeeActivity extends Activity {
         exit=button("Sign out and return to public information");
         for(View v:new View[]{proof,connect})sections.login.addView(v);
         for(View v:new View[]{account,name,create,changePassword,recoveryCode})sections.account.addView(v);
-        sections.tickets.addView(label("Select a current ticket tier, then review the exact owning amount before any test payment.",16));
+        sections.tickets.addView(label("Select a current ticket tier, then review the exact owning amount before any test payment. Leaving signs out and clears the local cart selection. Unconverted reservations can remain held until the provider deadline. On return, check Wallet and reload availability before reserving again.",16));
         for(View v:new View[]{catalog,catalogStatus,tiers,tierHint,quantity,discount,prepare,reviewText,reviewOrder,removeReserved,pay,newOrder})sections.tickets.addView(v);
         wallet=new AttendeeWalletView(this,sections.wallet);content.addView(exit);
         sections.onSelection(new AttendeeSections.Selection(){public void choose(int section){selectSection(section);}});
@@ -291,9 +291,9 @@ public final class AttendeeActivity extends Activity {
             pendingTier=selected.id;pendingQuantity=qty;
             String code=discount.getText().toString();pendingDiscount=code.isEmpty()?null:code;selectionLocked=true;
         }
-        run(new Task<String>(){public String run()throws Exception{return flow.reserveSelection(pendingTier,pendingQuantity,pendingDiscount);}},
-            new Done<String>(){public void accept(String hold){
-                reserved=true;reviewText.setText("Reserved item "+hold+"\nQuantity: "+pendingQuantity+"\nReview the order or remove the reservation. No order created yet.");
+        run(new Task<AttendeeFlow.Reservation>(){public AttendeeFlow.Reservation run()throws Exception{return flow.reserveForReview(pendingTier,pendingQuantity,pendingDiscount);}},
+            new Done<AttendeeFlow.Reservation>(){public void accept(AttendeeFlow.Reservation hold){
+                reserved=true;reviewText.setText(hold.reviewText()+"\nQuantity: "+pendingQuantity+"\nReview the order or remove the reservation.");
             }});
     }
     private void reviewReserved(){

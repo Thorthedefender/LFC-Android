@@ -22,7 +22,7 @@ def run(candidate,staff,reg,interactive=False):
     return run_suite(candidate,staff,reg,interactive=interactive)
 
 
-def run_suite(candidate,staff,reg,*,interactive=False,cart_classes=None):
+def run_suite(candidate,staff,reg,*,interactive=False,cart_classes=None,reconnect=False):
     """Fixture only; caller independently verifies exact owning source or packages."""
     foundation=parse_pin((ROOT/"config/foundation-pin.json").read_bytes(),"LFC-Android")
     artifacts=verify_pin(candidate,foundation)
@@ -49,7 +49,8 @@ def run_suite(candidate,staff,reg,*,interactive=False,cart_classes=None):
         now=1800000000
         from time import monotonic,time_ns
         started=monotonic();wall_epoch_ms=time_ns()//1000000
-        clock=lambda:now+int(monotonic()-started) if interactive else now
+        fixture_offset=[0]
+        clock=lambda:now+int(monotonic()-started) if interactive else now+fixture_offset[0]
         org,con,venue,event,subject,actor=[new_id() for _ in range(6)]
         scope=EventScope(org,event)
         staffroot=root/"staff";regroot=root/"reg"
@@ -129,6 +130,20 @@ def run_suite(candidate,staff,reg,*,interactive=False,cart_classes=None):
                 print("Press Enter to stop and remove the disposable fixture.",flush=True)
                 try:input()
                 except (EOFError,KeyboardInterrupt):pass
+                return 0
+            if cart_classes is not None and reconnect:
+                from datetime import datetime,timezone
+                expiry=datetime.fromtimestamp(now+300,tz=timezone.utc).isoformat(timespec="milliseconds").replace("+00:00","Z")
+                for phase,offset in (("reserve",0),("before-expiry",299),("after-expiry",300),("after-removal",300),("after-checkout",300)):
+                    fixture_offset[0]=offset
+                    subprocess.run(["java","-cp",str(cart_classes),"lfc.android.Round4ReservationReconnectTest",origin,org,event,str(cert),paths[0],phase,expiry],check=True,timeout=40)
+                with LocalStore(StoreConfig(regroot,"LFC-Reg-System","test")) as store:
+                    assert store.connection.execute("SELECT count(*) FROM ticket_holds").fetchone()==(3,)
+                    assert store.connection.execute("SELECT count(*) FROM ticket_holds WHERE state='released'").fetchone()==(1,)
+                    assert store.connection.execute("SELECT count(*) FROM reg_orders WHERE state='pending'").fetchone()==(1,)
+                    assert store.connection.execute("SELECT count(*) FROM reg_orders").fetchone()==(1,)
+                    assert store.connection.execute("SELECT count(*) FROM payment_intents").fetchone()==(0,)
+                assert lost=={"cart-remove","checkout"}
                 return 0
             if cart_classes is not None:
                 subprocess.run(["java","-cp",str(cart_classes),"lfc.android.Round4CartRemovalTest",origin,org,event,str(cert),paths[0]],check=True,timeout=40)

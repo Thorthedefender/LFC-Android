@@ -20,7 +20,7 @@ def verify(root,tree):
     assert expected=={str(p.relative_to(root)) for p in (root/"src").rglob("*") if not p.is_dir() or p.is_symlink()}
     return len(expected)
 
-def main(staff,reg,foundation,classes):
+def main(staff,reg,foundation,classes,*,reconnect=False):
     print("Verified source blobs:",verify(staff,STAFF_TREE),verify(reg,REG_TREE),flush=True)
     for source,pinfile,member,local in (
         (staff,"staff-public-pin.json","staff_system/program/public-program-v1.json","staff-public-program-v1.json"),
@@ -32,6 +32,12 @@ def main(staff,reg,foundation,classes):
     raw=(staff/"src/staff_system/integration/event-reference-v1.json").read_bytes()
     assert sha256(raw).hexdigest()==pin["contract_sha256"] and raw==(reg/"src/reg_system/integration/event-reference-v1.json").read_bytes()
     from attendee_api import run_suite
-    return run_suite(foundation,staff/"src",reg/"src",cart_classes=classes)
+    return run_suite(foundation,staff/"src",reg/"src",cart_classes=classes,reconnect=reconnect)
 
-if __name__=="__main__":raise SystemExit(main(*(Path(arg).resolve(strict=True) for arg in sys.argv[1:])))
+if __name__=="__main__":
+    from argparse import ArgumentParser
+    parser=ArgumentParser(description=__doc__)
+    for name in ("staff","reg","foundation","classes"):parser.add_argument(name,type=Path)
+    parser.add_argument("--reconnect",action="store_true")
+    args=parser.parse_args()
+    raise SystemExit(main(*(getattr(args,name).resolve(strict=True) for name in ("staff","reg","foundation","classes")),reconnect=args.reconnect))

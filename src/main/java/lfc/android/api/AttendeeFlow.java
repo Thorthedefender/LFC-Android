@@ -57,6 +57,26 @@ public final class AttendeeFlow implements AutoCloseable {
         public final String name,attendeeId;public final boolean registered;
         Account(String name,String attendeeId,boolean registered){this.name=name;this.attendeeId=attendeeId;this.registered=registered;}
     }
+    /** Exact owning hold receipt, not an order or a guarantee of current availability. */
+    public static final class Reservation {
+        public final String hold,expiresAt;
+        public final long subtotal,discount,total;
+        Reservation(Map<?,?> row,String expected)throws IOException{
+            hold=text(row,"reservation_id",36);expiresAt=text(row,"expires_at",24);
+            subtotal=number(row,"subtotal_minor");discount=number(row,"discount_minor");total=number(row,"total_minor");
+            if(row.size()!=7||!expected.equals(hold)||!"held".equals(row.get("status"))||
+                !"USD".equals(row.get("currency"))||subtotal>9007199254740991L||discount>subtotal||total!=subtotal-discount||
+                !expiresAt.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z"))
+                throw new IOException("Invalid reservation receipt");
+            try{java.time.LocalDateTime.parse(expiresAt.substring(0,23));}
+            catch(java.time.DateTimeException invalid){throw new IOException("Invalid reservation deadline");}
+        }
+        public String reviewText(){
+            return "Reservation "+hold+"\nReserved ticket amount: "+money(total)+
+                "\nProvider deadline (UTC): "+expiresAt+
+                "\nNo order created yet. Registration-System rechecks expiry, eligibility and the final order amount. Taxes or fees may be added at checkout.";
+        }
+    }
     public static final class Review {
         public final String order,state; public final long total;
         Review(Map<?,?> data,String expected)throws IOException{
@@ -94,7 +114,7 @@ public final class AttendeeFlow implements AutoCloseable {
     }
     private static final class Attempt {
         final String tier,discount,hold=id(),cart=id(),order=id(),payment=id();
-        final int count; int stage; boolean removing,checkoutStarted; Review review;
+        final int count; int stage; boolean removing,checkoutStarted; Reservation reservation; Review review;
         Attempt(String tier,int count,String discount){this.tier=tier;this.count=count;this.discount=discount;}
         boolean matches(String t,int q,String d){return tier.equals(t)&&count==q&&java.util.Objects.equals(discount,d);}
     }
@@ -149,6 +169,9 @@ public final class AttendeeFlow implements AutoCloseable {
     }
     /** Reserve and add one exact selection, without starting any order. */
     public String reserveSelection(String tier,int count,String discount)throws IOException{
+        return reserveForReview(tier,count,discount).hold;
+    }
+    public Reservation reserveForReview(String tier,int count,String discount)throws IOException{
         guard();
         if(count<1||count>10||(discount!=null&&discount.length()>32))throw new IllegalArgumentException("Invalid ticket selection");
         RegistrationTransport.id(tier);
@@ -161,11 +184,10 @@ public final class AttendeeFlow implements AutoCloseable {
         if(!attempt.matches(tier,count,discount))throw new IOException("Retry original ticket selection");
         Attempt a=attempt;
         if(a.removing||a.checkoutStarted)throw new IOException("Resolve the current cart action first");
-        if(a.stage==0){guard();Map<String,Object> held=client.reserve(a.hold,a.tier,a.count,a.discount);state(held,"status","held");
-            if(!a.hold.equals(held.get("reservation_id")))throw new IOException("Reservation reference mismatch");a.stage=1;}
+        if(a.stage==0){guard();Map<String,Object> held=client.reserve(a.hold,a.tier,a.count,a.discount);a.reservation=new Reservation(held,a.hold);a.stage=1;}
         if(a.stage==1){guard();state(client.createCart(a.cart),"state","created");a.stage=2;}
         if(a.stage==2){guard();state(client.addHold(a.cart,a.hold),"state","added");a.stage=3;}
-        return a.hold;
+        return a.reservation;
     }
     /** Retry the exact removal until Reg confirms the release. A failed
      * response never clears the selection or permits a checkout. */
