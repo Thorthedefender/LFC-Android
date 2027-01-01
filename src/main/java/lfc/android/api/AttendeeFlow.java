@@ -94,7 +94,7 @@ public final class AttendeeFlow implements AutoCloseable {
     }
     private static final class Attempt {
         final String tier,discount,hold=id(),cart=id(),order=id(),payment=id();
-        final int count; int stage; Review review;
+        final int count; int stage; boolean removing,checkoutStarted; Review review;
         Attempt(String tier,int count,String discount){this.tier=tier;this.count=count;this.discount=discount;}
         boolean matches(String t,int q,String d){return tier.equals(t)&&count==q&&java.util.Objects.equals(discount,d);}
     }
@@ -147,7 +147,8 @@ public final class AttendeeFlow implements AutoCloseable {
         }
         return Collections.unmodifiableList(result);
     }
-    public Review prepare(String tier,int count,String discount)throws IOException{
+    /** Reserve and add one exact selection, without starting any order. */
+    public String reserveSelection(String tier,int count,String discount)throws IOException{
         guard();
         if(count<1||count>10||(discount!=null&&discount.length()>32))throw new IllegalArgumentException("Invalid ticket selection");
         RegistrationTransport.id(tier);
@@ -159,11 +160,39 @@ public final class AttendeeFlow implements AutoCloseable {
         }
         if(!attempt.matches(tier,count,discount))throw new IOException("Retry original ticket selection");
         Attempt a=attempt;
-        if(a.stage==0){guard();state(client.reserve(a.hold,a.tier,a.count,a.discount),"status","held");a.stage=1;}
+        if(a.removing||a.checkoutStarted)throw new IOException("Resolve the current cart action first");
+        if(a.stage==0){guard();Map<String,Object> held=client.reserve(a.hold,a.tier,a.count,a.discount);state(held,"status","held");
+            if(!a.hold.equals(held.get("reservation_id")))throw new IOException("Reservation reference mismatch");a.stage=1;}
         if(a.stage==1){guard();state(client.createCart(a.cart),"state","created");a.stage=2;}
         if(a.stage==2){guard();state(client.addHold(a.cart,a.hold),"state","added");a.stage=3;}
-        if(a.stage==3){guard();a.review=Review.checkout(client.checkout(a.cart,a.order),a.order,a.cart);a.stage=4;}
+        return a.hold;
+    }
+    /** Retry the exact removal until Reg confirms the release. A failed
+     * response never clears the selection or permits a checkout. */
+    public String removeReservation()throws IOException{
+        guard();Attempt a=attempt;
+        if(a==null||a.stage!=3||a.checkoutStarted)throw new IOException("No removable reservation");
+        a.removing=true;
+        Map<String,Object> result=client.removeHold(a.cart,a.hold);
+        if(result.size()!=1||!"removed".equals(result.get("state")))throw new IOException("Removal not confirmed");
+        guard();attempt=null;return "removed";
+    }
+    /** Once checkout is attempted, do not offer cart removal: a lost
+     * response may have committed an order. Only retry the exact IDs. */
+    public Review checkoutReserved()throws IOException{
+        guard();Attempt a=attempt;
+        if(a==null||a.stage<3||a.removing)throw new IOException("Reserve or resolve removal first");
+        a.checkoutStarted=true;
+        if(a.stage==3){a.review=Review.checkout(client.checkout(a.cart,a.order),a.order,a.cart);a.stage=4;}
         return a.review;
+    }
+    /** Portable compatibility path, keeps exact replay of pre-existing orders. */
+    public Review prepare(String tier,int count,String discount)throws IOException{
+        guard();
+        if(attempt!=null&&attempt.checkoutStarted){
+            if(!attempt.matches(tier,count,discount))throw new IOException("Retry original ticket selection");
+        }else reserveSelection(tier,count,discount);
+        return checkoutReserved();
     }
     /** No caller can initiate synthetic payment without the reviewed order and explicit confirmation. */
     public String confirmPayment(String reviewedOrder,boolean confirmed)throws IOException{

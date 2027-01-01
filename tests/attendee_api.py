@@ -19,6 +19,11 @@ def run(candidate,staff,reg,interactive=False):
         with ZipFile(package) as z:
             raw=z.read(contract)
             assert sha256(raw).hexdigest()==pin["contract_sha256"] and raw==(ROOT/"config"/local).read_bytes()
+    return run_suite(candidate,staff,reg,interactive=interactive)
+
+
+def run_suite(candidate,staff,reg,*,interactive=False,cart_classes=None):
+    """Fixture only; caller independently verifies exact owning source or packages."""
     foundation=parse_pin((ROOT/"config/foundation-pin.json").read_bytes(),"LFC-Android")
     artifacts=verify_pin(candidate,foundation)
     with tempfile.TemporaryDirectory(prefix="lfc-android-attendee-") as tmp:
@@ -92,7 +97,20 @@ def run(candidate,staff,reg,interactive=False):
                     return value
             signing=Ed25519PrivateKey.generate();rail=SyntheticRail(root/"rail",SecretValue(signing.private_bytes_raw()),profile="test")
             badge=Ed25519PrivateKey.generate();credential=BadgeCredential(SecretValue(badge.private_bytes_raw()),badge.public_key().public_bytes_raw(),profile="test")
-            origin=serve(RegistrationServer(RegistrationProvider(regroot,attendee_trust,Introspector(),staff_client,profile="test",clock=clock,rail=rail,settlement_key=signing.public_key().public_bytes_raw(),badge_credential=credential,client=ANDROID_CLIENT),tls,profile="test"))
+            provider=RegistrationProvider(regroot,attendee_trust,Introspector(),staff_client,profile="test",clock=clock,rail=rail,settlement_key=signing.public_key().public_bytes_raw(),badge_credential=credential,client=ANDROID_CLIENT)
+            if cart_classes is not None:
+                from unittest.mock import patch
+                original=provider.invoke
+                lost=set()
+                def lost_reply(token,org,event,command,body):
+                    result=original(token,org,event,command,body)
+                    if result[0]==200 and command in ("cart-remove","checkout") and command not in lost:
+                        assert result[1].get("state")==("removed" if command=="cart-remove" else "pending")
+                        lost.add(command)
+                        return 503,{"code":"UNAVAILABLE"}
+                    return result
+                cleanup.enter_context(patch.object(provider,"invoke",side_effect=lost_reply))
+            origin=serve(RegistrationServer(provider,tls,profile="test"))
             paths=[]
             for index,secret in enumerate((proof,other,web)):
                 p=root/f"proof-{index}"
@@ -111,6 +129,14 @@ def run(candidate,staff,reg,interactive=False):
                 print("Press Enter to stop and remove the disposable fixture.",flush=True)
                 try:input()
                 except (EOFError,KeyboardInterrupt):pass
+                return 0
+            if cart_classes is not None:
+                subprocess.run(["java","-cp",str(cart_classes),"lfc.android.Round4CartRemovalTest",origin,org,event,str(cert),paths[0]],check=True,timeout=40)
+                with LocalStore(StoreConfig(regroot,"LFC-Reg-System","test")) as store:
+                    assert store.connection.execute("SELECT count(*) FROM ticket_holds WHERE state='released'").fetchone()==(1,)
+                    assert store.connection.execute("SELECT count(*) FROM reg_orders WHERE state='pending'").fetchone()==(1,)
+                    assert store.connection.execute("SELECT count(*) FROM reg_orders").fetchone()==(1,)
+                    assert store.connection.execute("SELECT count(*) FROM payment_intents").fetchone()==(0,)
                 return 0
             binary,_=build(candidate,root/"portable","portable")
             classes=root/"classes";classes.mkdir()

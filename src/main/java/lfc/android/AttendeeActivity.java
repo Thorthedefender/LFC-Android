@@ -37,7 +37,8 @@ public final class AttendeeActivity extends Activity {
     private EditText proof,name,quantity,discount;
     private Spinner tiers;
     private TextView status,account,reviewText,tierHint,catalogStatus;
-    private Button connect,create,catalog,prepare,pay,newOrder,exit,changePassword,recoveryCode;
+    private Button connect,create,catalog,prepare,reviewOrder,removeReserved,pay,newOrder,exit,changePassword,recoveryCode;
+    private boolean reserved,checkoutRequested,removalRequested;
     private AttendeeFlow.Review review;
     private String pendingTier,pendingDiscount; private int pendingQuantity;
     private AlertDialog confirmation;
@@ -77,14 +78,14 @@ public final class AttendeeActivity extends Activity {
         tiers=new Spinner(this);tiers.setSaveEnabled(false);tiers.setContentDescription("Available ticket tiers");
         quantity=input("Ticket quantity (1–10)",InputType.TYPE_CLASS_NUMBER,2);quantity.setText("1");tierHint=label("Load a current ticket catalog.",16);
         discount=input("Optional test discount",InputType.TYPE_CLASS_TEXT,32);
-        prepare=button("Prepare order for review");reviewText=label("",16);pay=button("Confirm synthetic payment");newOrder=button("Verify final order and start another");
+        prepare=button("Reserve selected tickets");reviewOrder=button("Review and create order");removeReserved=button("Remove reservation");reviewText=label("",16);pay=button("Confirm synthetic payment");newOrder=button("Verify final order and start another");
         status=label(RuntimeBench.accountSelected()?"Verified account ready. Open the owning registration workspace.":"Enter a fresh fixture proof.",16);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         exit=button("Sign out and return to public information");
         for(View v:new View[]{proof,connect})sections.login.addView(v);
         for(View v:new View[]{account,name,create,changePassword,recoveryCode})sections.account.addView(v);
         sections.tickets.addView(label("Select a current ticket tier, then review the exact owning amount before any test payment.",16));
-        for(View v:new View[]{catalog,catalogStatus,tiers,tierHint,quantity,discount,prepare,reviewText,pay,newOrder})sections.tickets.addView(v);
+        for(View v:new View[]{catalog,catalogStatus,tiers,tierHint,quantity,discount,prepare,reviewText,reviewOrder,removeReserved,pay,newOrder})sections.tickets.addView(v);
         wallet=new AttendeeWalletView(this,sections.wallet);content.addView(exit);
         sections.onSelection(new AttendeeSections.Selection(){public void choose(int section){selectSection(section);}});
         connect.setOnClickListener(new View.OnClickListener(){public void onClick(View v){connect();}});
@@ -93,6 +94,8 @@ public final class AttendeeActivity extends Activity {
         recoveryCode.setOnClickListener(v->issueRecovery());
         catalog.setOnClickListener(new View.OnClickListener(){public void onClick(View v){catalog();}});
         prepare.setOnClickListener(new View.OnClickListener(){public void onClick(View v){prepare();}});
+        reviewOrder.setOnClickListener(v->reviewReserved());
+        removeReserved.setOnClickListener(v->removeReservation());
         pay.setOnClickListener(new View.OnClickListener(){public void onClick(View v){promptPayment();}});
         newOrder.setOnClickListener(new View.OnClickListener(){public void onClick(View v){finishOrder();}});
         wallet.history.setOnClickListener(new View.OnClickListener(){public void onClick(View v){history();}});
@@ -134,7 +137,13 @@ public final class AttendeeActivity extends Activity {
         Object chosen=tiers.getSelectedItem();
         AttendeeFlow.Tier row=chosen instanceof AttendeeFlow.Tier?(AttendeeFlow.Tier)chosen:null;
         if(!selectionLocked)tierHint.setText(row==null?(catalogLoaded?"Choose a currently displayed ticket tier.":"Load a current ticket catalog."):row.quantityHint());
-        prepare.setEnabled(idle&&registered&&!terminal&&review==null&&(selectionLocked||(row!=null&&row.displayedLimit()>0)));
+        prepare.setEnabled(idle&&registered&&!terminal&&!reserved&&review==null&&(selectionLocked||(row!=null&&row.displayedLimit()>0)));
+        reviewOrder.setVisibility(reserved&&review==null&&!removalRequested?View.VISIBLE:View.GONE);
+        reviewOrder.setEnabled(idle&&reserved&&review==null&&!removalRequested);
+        reviewOrder.setText(checkoutRequested?"Retry exact order review":"Review and create order");
+        removeReserved.setVisibility(reserved&&!checkoutRequested?View.VISIBLE:View.GONE);
+        removeReserved.setEnabled(idle&&reserved&&!checkoutRequested);
+        removeReserved.setText(removalRequested?"Retry exact removal":"Remove reservation");
         pay.setEnabled(idle&&!terminal&&review!=null&&review.paymentRequired());
         newOrder.setEnabled(idle&&review!=null);newOrder.setVisibility(review!=null?View.VISIBLE:View.GONE);
         pay.setVisibility(review!=null&&review.paymentRequired()&&!terminal?View.VISIBLE:View.GONE);
@@ -282,11 +291,34 @@ public final class AttendeeActivity extends Activity {
             pendingTier=selected.id;pendingQuantity=qty;
             String code=discount.getText().toString();pendingDiscount=code.isEmpty()?null:code;selectionLocked=true;
         }
-        run(new Task<AttendeeFlow.Review>(){public AttendeeFlow.Review run()throws Exception{return flow.prepare(pendingTier,pendingQuantity,pendingDiscount);}},
+        run(new Task<String>(){public String run()throws Exception{return flow.reserveSelection(pendingTier,pendingQuantity,pendingDiscount);}},
+            new Done<String>(){public void accept(String hold){
+                reserved=true;reviewText.setText("Reserved item "+hold+"\nQuantity: "+pendingQuantity+"\nReview the order or remove the reservation. No order created yet.");
+            }});
+    }
+    private void reviewReserved(){
+        if(!active||busy||!reserved||removalRequested||review!=null)return;
+        checkoutRequested=true;
+        reviewText.setText("Order outcome not yet confirmed. Retry this exact order review or inspect Wallet.");
+        run(new Task<AttendeeFlow.Review>(){public AttendeeFlow.Review run()throws Exception{return flow.checkoutReserved();}},
             new Done<AttendeeFlow.Review>(){public void accept(AttendeeFlow.Review result){
                 review=result;if(!result.paymentRequired())terminal=true;reviewText.setText("Order "+result.order+"\nProvider total: "+AttendeeFlow.money(result.total)+"\nState: "+result.state+
                     ("\n"+result.nextStep()));
             }});
+    }
+    private void removeReservation(){
+        if(!active||busy||!reserved||checkoutRequested)return;
+        removalRequested=true;
+        reviewText.setText("Removal not yet confirmed. Retry this exact removal; checkout stays unavailable.");
+        run(new Task<String>(){public String run()throws Exception{return flow.removeReservation();}},new Done<String>(){public void accept(String state){
+            resetSelection();reviewText.setText("Reservation removed by Registration-System. Load the current catalog to choose again.");
+            status.setText("Removal confirmed. No order was created.");
+        }});
+    }
+    private void resetSelection(){
+        review=null;terminal=false;selectionLocked=false;reserved=false;checkoutRequested=false;removalRequested=false;
+        pendingTier=null;pendingDiscount=null;pendingQuantity=0;
+        quantity.setText("1");discount.setText("");catalogLoaded=false;tiers.setAdapter(null);catalogStatus.setText("No current catalog loaded.");pay.setText("Confirm synthetic payment");
     }
     private void promptPayment(){
         if(!active||busy||terminal||review==null||!review.paymentRequired())return;
@@ -308,8 +340,7 @@ public final class AttendeeActivity extends Activity {
     private void finishOrder(){
         if(!active||busy||review==null)return;
         run(new Task<String>(){public String run()throws Exception{return flow.finishOrder();}},new Done<String>(){public void accept(String finalState){
-            review=null;terminal=false;selectionLocked=false;pendingTier=null;pendingDiscount=null;pendingQuantity=0;
-            quantity.setText("1");discount.setText("");catalogLoaded=false;tiers.setAdapter(null);catalogStatus.setText("No current catalog loaded.");pay.setText("Confirm synthetic payment");
+            resetSelection();
             reviewText.setText("Previous order is "+finalState+". Load the current catalog for a new selection.");
             status.setText("Owning receipt verified; new checkout is now available. Previous orders remain in Wallet.");
         }});
