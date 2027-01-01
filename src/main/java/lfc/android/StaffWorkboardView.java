@@ -39,7 +39,7 @@ final class StaffWorkboardView {
     Workboard.Task selected(){Object row=tasks.getSelectedItem();return valid()&&row instanceof Workboard.Task?(Workboard.Task)row:null;}
     void show(Workboard.View v,Runnable expired){
         clear();current=v;deadline=SystemClock.elapsedRealtime()+30000L;
-        ArrayAdapter<Workboard.Task> adapter=new ArrayAdapter<>(activity,android.R.layout.simple_spinner_item,v.tasks);
+        ArrayAdapter<Workboard.Task> adapter=new ArrayAdapter<>(activity,android.R.layout.simple_spinner_item,WorkboardContent.selectable(v));
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);tasks.setAdapter(adapter);
         projection.setText(WorkboardContent.render(v));
         final int token=++generation;projection.postDelayed(new Runnable(){public void run(){if(token==generation){clear();projection.setText("Display ended. Refresh for current authorized workboard.");expired.run();}}},30000L);
