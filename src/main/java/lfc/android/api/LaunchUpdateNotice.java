@@ -17,8 +17,36 @@ public final class LaunchUpdateNotice {
         private Observation(String details,String key,String prompt,long expires){
             this.details=details;this.key=key;this.prompt=prompt;this.expires=expires;
         }
-        public String visibleText(long now){return expires>0&&now>=expires?UNAVAILABLE:details;}
+        public String visibleText(long now){return expires>0&&(now<1||now>=expires)?UNAVAILABLE:details;}
+        /** The UI owns this short-lived display lease, never a stage/install permission. */
+        public LiveReview reviewAt(long wallMillis,long elapsedMillis){
+            return expires==0?null:new LiveReview(this,wallMillis,elapsedMillis);
+        }
     }
+    /** One observed receipt, with both a wall-clock and monotonic deadline.
+     * Once lost, validity cannot return through a clock change or profile reselect.
+     * Used only on the UI thread; no network or installer capability. */
+    public static final class LiveReview {
+        private final long expiresMillis,deadline;
+        private long lastWall,lastElapsed;
+        private boolean lost;
+        private LiveReview(Observation observation,long wallMillis,long elapsedMillis){
+            expiresMillis=observation.expires*1000L;
+            lastWall=wallMillis;lastElapsed=elapsedMillis;
+            long remaining=expiresMillis-wallMillis;
+            if(wallMillis<1000||elapsedMillis<0||remaining<=0||remaining>604800000L||elapsedMillis>Long.MAX_VALUE-remaining){
+                lost=true;deadline=0;
+            }else deadline=elapsedMillis+remaining;
+        }
+        public boolean fresh(boolean selectionStillValid,long wallMillis,long elapsedMillis){
+            if(lost)return false;
+            if(!selectionStillValid||wallMillis<lastWall||elapsedMillis<lastElapsed||wallMillis>=expiresMillis||elapsedMillis>=deadline){
+                lost=true;return false;
+            }
+            lastWall=wallMillis;lastElapsed=elapsedMillis;return true;
+        }
+    }
+    public static String unavailableText(){return UNAVAILABLE;}
     public static Observation textOnly(String details){return new Observation(details,null,null,0);}
     public static Observation fromVerified(NativeOffer.Verified offer,String installedVersion,long installedCode){
         if(offer==null||offer.installAllowed())return textOnly(UNAVAILABLE);
@@ -27,7 +55,7 @@ public final class LaunchUpdateNotice {
     // Package-private serialization of display-only fixture fields; the
     // real Activity obtains these only from the verified receipt above.
     static Observation testObservation(String status,String version,long sequence,long expiry,String manifest,String digest,String installedVersion,long installedCode){
-        if(version==null||!version.matches("0\\.1\\.0-dev\\.(0|[1-9][0-9]{0,5})")||sequence<=0||expiry<=0
+        if(version==null||!version.matches("0\\.1\\.0-dev\\.(0|[1-9][0-9]{0,5})")||sequence<=0||expiry<=0||expiry>4102444800L
             ||manifest==null||!manifest.matches("[a-f0-9]{64}")||digest==null||!digest.matches("[a-f0-9]{64}"))
             return textOnly(UNAVAILABLE);
         String detail="Synthetic fixture baseline: dev.0\nSigned TEST offer: "+version+"\nSequence: "+sequence+"\nNo installation.";

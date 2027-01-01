@@ -40,6 +40,7 @@ public final class MainActivity extends Activity {
     private java.util.concurrent.Future<?> updatePending;
     private final LaunchUpdateNotice launchNotice=new LaunchUpdateNotice();
     private android.app.AlertDialog updateNoticeDialog;
+    private Runnable updateExpiryWatch;
     private static final int STAFF_CAMERA=4811;
 
     @Override protected void onCreate(Bundle state) {
@@ -131,7 +132,7 @@ public final class MainActivity extends Activity {
     @SuppressWarnings("deprecation") // API 26–27 package version code and legacy package-info overload.
     private void checkUpdate(final boolean staging){
         if(suspended||updateButton==null)return;
-        if(!RuntimeBench.updateEnabled()){updateResult.setText(RuntimeBench.updateDescription());return;}
+        if(!RuntimeBench.updateEnabled()){closeUpdateNotice();++updateGeneration;if(updatePending!=null)updatePending.cancel(true);updateResult.setText(RuntimeBench.updateDescription());return;}
         final lfc.android.api.BenchSession captured=RuntimeBench.current();
         if(updatePending!=null)updatePending.cancel(true);
         closeUpdateNotice();
@@ -147,21 +148,51 @@ public final class MainActivity extends Activity {
             final LaunchUpdateNotice.Observation reply=result;
             runOnUiThread(new Runnable(){public void run(){
                 if(suspended||isDestroyed()||isFinishing()||request!=updateGeneration)return;
-                boolean same=captured==null?!RuntimeBench.hasSelection():RuntimeBench.valid(captured);
-                long now=System.currentTimeMillis()/1000L;
-                updateResult.setText(same?reply.visibleText(now):RuntimeBench.updateDescription());
+                boolean same=sameUpdateSelection(captured);
+                long wall=System.currentTimeMillis(),elapsed=android.os.SystemClock.elapsedRealtime();
+                long now=wall/1000L;
+                LaunchUpdateNotice.LiveReview review=reply.reviewAt(wall,elapsed);
+                boolean fresh=same&&(review==null||review.fresh(true,wall,elapsed));
+                updateResult.setText(!same?RuntimeBench.updateDescription():fresh?reply.visibleText(now):LaunchUpdateNotice.unavailableText());
                 updateButton.setEnabled(true);stageButton.setEnabled(true);
-                if(same&&!staging){
+                if(fresh&&review!=null)watchUpdateReview(captured,request,review);
+                if(fresh&&!staging){
                     String prompt=launchNotice.takePrompt(reply,now);
                     if(prompt!=null)updateNoticeDialog=new android.app.AlertDialog.Builder(MainActivity.this)
                         .setTitle("Newer signed TEST version").setMessage(prompt)
-                        .setNegativeButton("Not now",null).setPositiveButton("View details",null).show();
+                        .setNegativeButton("Not now",null).setPositiveButton("View details",(d,w)->{
+                            if(request!=updateGeneration||suspended||isDestroyed()||isFinishing())return;
+                            if(!updateReviewFresh(captured,request,review)){expireUpdateReview();return;}
+                            updateResult.requestRectangleOnScreen(new android.graphics.Rect(0,0,updateResult.getWidth(),updateResult.getHeight()),false);
+                        }).show();
                 }
             }});
         }});
     }
 
-    private void closeUpdateNotice(){if(updateNoticeDialog!=null){updateNoticeDialog.dismiss();updateNoticeDialog=null;}}
+    private boolean sameUpdateSelection(lfc.android.api.BenchSession captured){
+        return captured==null?!RuntimeBench.hasSelection():RuntimeBench.valid(captured);
+    }
+    private boolean updateReviewFresh(lfc.android.api.BenchSession captured,int request,LaunchUpdateNotice.LiveReview review){
+        return !suspended&&!isDestroyed()&&!isFinishing()&&request==updateGeneration&&review!=null
+            &&review.fresh(sameUpdateSelection(captured),System.currentTimeMillis(),android.os.SystemClock.elapsedRealtime());
+    }
+    private void watchUpdateReview(lfc.android.api.BenchSession captured,int request,LaunchUpdateNotice.LiveReview review){
+        updateExpiryWatch=new Runnable(){public void run(){
+            if(updateExpiryWatch!=this)return;
+            if(!updateReviewFresh(captured,request,review)){expireUpdateReview();return;}
+            updateResult.postDelayed(this,500);
+        }};
+        updateResult.postDelayed(updateExpiryWatch,500);
+    }
+    private void expireUpdateReview(){
+        closeUpdateNotice();
+        if(updateResult!=null)updateResult.setText(LaunchUpdateNotice.unavailableText());
+    }
+    private void closeUpdateNotice(){
+        if(updateExpiryWatch!=null){if(updateResult!=null)updateResult.removeCallbacks(updateExpiryWatch);updateExpiryWatch=null;}
+        if(updateNoticeDialog!=null){updateNoticeDialog.dismiss();updateNoticeDialog=null;}
+    }
 
     private void openStaffCamera(){if(RuntimeBench.staffEnabled())startActivity(new android.content.Intent(this,StaffActivity.class));}
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
