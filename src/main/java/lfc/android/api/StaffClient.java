@@ -51,7 +51,14 @@ public final class StaffClient implements AutoCloseable {
     public synchronized Map<String,Object> session()throws IOException{guard();return console.console("session-info",staff,null,Collections.<String,Object>emptyMap());}
     public synchronized Workboard.View workboard()throws IOException{guard();return Workboard.parse(console.console("operations-dashboard",staff,null,Collections.<String,Object>emptyMap()),event);}
     public synchronized String advanceTask(Workboard.Task task,String target,boolean manager)throws IOException{
+        return advanceTask(task,target,manager,()->true);
+    }
+    public synchronized String advanceTask(Workboard.Task task,String target,boolean manager,java.util.function.BooleanSupplier stillCurrent)throws IOException{
         guard();if(task==null||!task.permits(target,manager))throw new IllegalArgumentException("Invalid current task transition");
+        if(stillCurrent==null||!stillCurrent.getAsBoolean())throw new IOException("Current task review required");
+        Workboard.View current=workboard();
+        if(!current.matches(task))throw new IOException("Owning task changed or workboard limited");
+        guard();if(!stillCurrent.getAsBoolean())throw new IOException("Task review expired before dispatch");
         return Workboard.confirmed(console.console("task-advance",staff,null,fields("task",task.id,"expected",task.revision,"target",target)),target);
     }
     public synchronized StaffOperations.Program program()throws IOException{guard();return StaffOperations.program(console.console("program-admin",staff,null,Collections.<String,Object>emptyMap()));}

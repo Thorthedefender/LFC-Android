@@ -233,16 +233,19 @@ public final class StaffActivity extends Activity {
             new Done<Workboard.View>(){public void apply(Workboard.View value){workboardView.show(value,new Runnable(){public void run(){controls();}});status.setText("Current scoped workboard loaded.");}});
     }
     private void reviewTask(final String target){
-        if(!active||!connected||busy||!hint("staff.shift.read"))return;
+        if(!active||!connected||busy||selectedSection!=WORKBOARD||!hint("staff.shift.read"))return;
         final Workboard.Task selected=workboardView.selected();final boolean manager=hint("staff.shift.manage");
-        if(selected==null||!selected.permits(target,manager))return;
+        final long reviewedUntil=workboardView.reviewedUntil();
+        if(selected==null||!selected.permits(target,manager)||android.os.SystemClock.elapsedRealtime()>=reviewedUntil)return;
         new AlertDialog.Builder(this).setTitle("Review synthetic task transition")
             .setMessage(selected.title+"\n"+selected.state+" → "+target+"\nObserved revision "+selected.revision+"\nTask "+selected.id+"\nThe owning Staff provider rechecks assignment, permission and revision.")
             .setNegativeButton("Cancel",null).setPositiveButton("Confirm exact transition",new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int which){
                 Workboard.Task current=workboardView.selected();
-                if(!active||busy||current!=selected||!selected.permits(target,hint("staff.shift.manage"))){status.setText("Selection expired or changed. Refresh workboard.");return;}
+                if(!active||busy||selectedSection!=WORKBOARD||current!=selected||android.os.SystemClock.elapsedRealtime()>=reviewedUntil||!selected.permits(target,hint("staff.shift.manage"))){status.setText("Selection expired or changed. Refresh workboard.");return;}
                 workboardView.clear();
-                work(new Task<String>(){public String run()throws Exception{return client.advanceTask(selected,target,manager);}},new Done<String>(){public void apply(String state){status.setText("Owning Staff confirmed "+state+". Refresh for current workboard.");}},"Task outcome denied, unavailable or uncertain. Refresh the owning workboard before any further transition.");
+                work(new Task<String>(){public String run()throws Exception{
+                    return client.advanceTask(selected,target,manager,()->active&&android.os.SystemClock.elapsedRealtime()<reviewedUntil);
+                }},new Done<String>(){public void apply(String state){status.setText("Owning Staff confirmed "+state+". Refresh for current workboard.");}},"Task outcome denied, unavailable or uncertain. Refresh the owning workboard before any further transition.");
             }}).show();
     }
     private void loadProgram(){

@@ -33,6 +33,11 @@ public final class Workboard {
     public static final class View {
         public final List<Task> tasks;public final List<Notice> announcements;public final List<Stock> inventory;public final boolean limited;
         private View(List<Task> tasks,List<Notice> notices,List<Stock> stock,boolean limited){this.tasks=Collections.unmodifiableList(tasks);announcements=Collections.unmodifiableList(notices);inventory=Collections.unmodifiableList(stock);this.limited=limited;}
+        public boolean matches(Task reviewed){
+            if(limited||reviewed==null)return false;
+            for(Task row:tasks)if(row.id.equals(reviewed.id))return row.title.equals(reviewed.title)&&row.state.equals(reviewed.state)&&row.revision==reviewed.revision;
+            return false;
+        }
     }
     private static IllegalArgumentException bad(){return new IllegalArgumentException("Invalid scoped Staff workboard");}
     private static Map<?,?> object(Object raw,String... keys){

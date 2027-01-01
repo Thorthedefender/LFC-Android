@@ -36,6 +36,7 @@ final class StaffWorkboardView {
         public void onNothingSelected(android.widget.AdapterView<?> p){r.run();}
     });}
     boolean valid(){return current!=null&&!current.limited&&SystemClock.elapsedRealtime()<deadline;}
+    long reviewedUntil(){return valid()?deadline:0;}
     Workboard.Task selected(){Object row=tasks.getSelectedItem();return valid()&&row instanceof Workboard.Task?(Workboard.Task)row:null;}
     void show(Workboard.View v,Runnable expired){
         clear();current=v;deadline=SystemClock.elapsedRealtime()+30000L;
