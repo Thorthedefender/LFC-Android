@@ -128,6 +128,7 @@ public final class MainActivity extends Activity {
         }
         return root.toAbsolutePath();
     }
+    @SuppressWarnings("deprecation") // API 26–27 package version code and legacy package-info overload.
     private void checkUpdate(final boolean staging){
         if(suspended||updateButton==null)return;
         if(!RuntimeBench.updateEnabled()){updateResult.setText(RuntimeBench.updateDescription());return;}
@@ -135,9 +136,14 @@ public final class MainActivity extends Activity {
         if(updatePending!=null)updatePending.cancel(true);
         closeUpdateNotice();
         final int request=++updateGeneration;updateButton.setEnabled(false);stageButton.setEnabled(false);updateResult.setText(staging?"Staging verified test APK only…":"Checking signed test offer…");
+        String version=null;long code=-1;
+        try{android.content.pm.PackageInfo info=getPackageManager().getPackageInfo(getPackageName(),0);
+            version=info.versionName;code=android.os.Build.VERSION.SDK_INT>=28?info.getLongVersionCode():info.versionCode;
+        }catch(android.content.pm.PackageManager.NameNotFoundException|RuntimeException unavailable){}
+        final String installedVersion=version;final long installedCode=code;
         updatePending=worker.submit(new Runnable(){public void run(){
             LaunchUpdateNotice.Observation result;
-            try{result=RuntimeBench.update(captured,staging,staging?privateStageRoot():null);}catch(Exception unavailable){result=LaunchUpdateNotice.textOnly("No verified current test update offer. Installation remains disabled.");}
+            try{result=RuntimeBench.update(captured,staging,staging?privateStageRoot():null,installedVersion,installedCode);}catch(Exception unavailable){result=LaunchUpdateNotice.textOnly("No verified current test update offer. Installation remains disabled.");}
             final LaunchUpdateNotice.Observation reply=result;
             runOnUiThread(new Runnable(){public void run(){
                 if(suspended||isDestroyed()||isFinishing()||request!=updateGeneration)return;
@@ -148,7 +154,7 @@ public final class MainActivity extends Activity {
                 if(same&&!staging){
                     String prompt=launchNotice.takePrompt(reply,now);
                     if(prompt!=null)updateNoticeDialog=new android.app.AlertDialog.Builder(MainActivity.this)
-                        .setTitle("Signed TEST offer available").setMessage(prompt)
+                        .setTitle("Newer signed TEST version").setMessage(prompt)
                         .setNegativeButton("Not now",null).setPositiveButton("View details",null).show();
                 }
             }});
@@ -184,7 +190,7 @@ public final class MainActivity extends Activity {
         connectionStatus.setText(RuntimeBench.accountSelected()?(RuntimeBench.selectionActive()?(RuntimeBench.localAttendeeSelected()?"Verified attendee test account: "+RuntimeBench.localAttendeeHandle():("android-staff".equals(RuntimeBench.accountRole())?"Verified staff test connection.":"Verified paired attendee test connection.")):"Account connection expired."):(active!=null?"Verified test profile: "+active.profile().host()+" • expires "+new java.util.Date(active.profile().expiresEpoch()*1000L):
             RuntimeBench.staffEnabled()||RuntimeBench.attendeeEnabled()?"Explicit local fixture configured.":"Disconnected • Public preview available. Connect to the LFC test server or import a legacy profile."));
         clearProfile.setEnabled(RuntimeBench.hasSelection());
-        if(updateResult!=null){++updateGeneration;if(updatePending!=null)updatePending.cancel(true);updateResult.setText(RuntimeBench.updateDescription());
+        if(updateResult!=null){closeUpdateNotice();++updateGeneration;if(updatePending!=null)updatePending.cancel(true);updateResult.setText(RuntimeBench.updateDescription());
             updateButton.setEnabled(true);stageButton.setEnabled(true);}
         try{feed=RuntimeBench.feed();}catch(Exception unavailable){feed=null;}
     }

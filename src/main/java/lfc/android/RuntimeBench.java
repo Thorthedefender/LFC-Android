@@ -59,7 +59,7 @@ final class RuntimeBench {
     static String staffDevice(){AccountConnection c=account;if(c!=null)return c.device();BenchSession s=selected();return s==null?null:s.profile().device();}
     static boolean updateEnabled(){if(account!=null)return false;try{BenchSession s=current();return s!=null?s.profile().hasUpdate():selection==null&&FixtureUpdateConfig.enabled();}catch(RuntimeException expired){return false;}}
     static String updateDescription(){return updateEnabled()?"Signed test update channel ready. Test fixture baseline dev.0; no installation.":"No approved test update channel configured.";}
-    static LaunchUpdateNotice.Observation update(BenchSession captured,boolean staging,java.nio.file.Path root)throws Exception{
+    static LaunchUpdateNotice.Observation update(BenchSession captured,boolean staging,java.nio.file.Path root,String installedVersion,long installedCode)throws Exception{
         if(account!=null)throw new IllegalStateException("No signed account gateway update offer.");
         if(captured==null){
             if(selection!=null||!FixtureUpdateConfig.enabled())throw new IllegalStateException("No exact test update channel");
@@ -72,7 +72,7 @@ final class RuntimeBench {
             return LaunchUpdateNotice.textOnly("Synthetic fixture baseline: dev.0\nStaging: "+r.status+"\nArtifact: "+r.name+"\nVersion: "+r.version+"\nNo installation or official signing.");
         }
         NativeOffer.Verified r=source.checkBound();
-        return LaunchUpdateNotice.fromVerified(r);
+        return LaunchUpdateNotice.fromVerified(r,installedVersion,installedCode);
     }
     static boolean badgeEnabled(){AccountConnection c=account;return c!=null?c.active()&&c.badgeKey()!=null:current()!=null||(selection==null&&FixtureAttendeeConfig.badgeEnabled());}
     static BadgeDisplay badge()throws Exception{
