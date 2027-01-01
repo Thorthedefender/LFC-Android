@@ -22,13 +22,13 @@ def run(candidate,staff,reg,interactive=False):
     return run_suite(candidate,staff,reg,interactive=interactive)
 
 
-def run_suite(candidate,staff,reg,*,interactive=False,cart_classes=None,reconnect=False):
+def run_suite(candidate,staff,reg,*,interactive=False,cart_classes=None,reconnect=False,runtime_core=None):
     """Fixture only; caller independently verifies exact owning source or packages."""
     foundation=parse_pin((ROOT/"config/foundation-pin.json").read_bytes(),"LFC-Android")
     artifacts=verify_pin(candidate,foundation)
     with tempfile.TemporaryDirectory(prefix="lfc-android-attendee-") as tmp:
         from contextlib import ExitStack
-        root=Path(tmp);foundation_file=root/"foundation.pyz";foundation_file.write_bytes(artifacts[foundation["artifacts"][0]["name"]])
+        root=Path(tmp);foundation_file=root/"foundation.pyz";foundation_file.write_bytes(artifacts[foundation["artifacts"][0]["name"]] if runtime_core is None else runtime_core)
         sys.path[:0]=[str(foundation_file),str(staff),str(reg)]
         from lfc_foundation.config import Config
         from lfc_foundation.data import LocalStore,StoreConfig
