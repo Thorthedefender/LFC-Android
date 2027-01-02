@@ -79,7 +79,8 @@ public final class StaffClient implements AutoCloseable {
     }
     public synchronized Map<String,Object> checkIn(String scanId,String operationId,String credential)throws IOException{
         if(credential==null||credential.isEmpty()||credential.length()>2048||!credential.matches("[A-Za-z0-9_.-]+"))throw new IllegalArgumentException("Invalid credential");
-        return desk("checkin",scanId,fields("credential",credential),operationId);
+        Map<String,Object> reply=desk("checkin",scanId,fields("credential",credential),operationId);
+        StaffAdmission.parse(reply);return reply;
     }
     public synchronized Map<String,Object> lookup(String attendee,String operation)throws IOException{return desk("lookup",attendee,Collections.<String,Object>emptyMap(),operation);}
     public synchronized Map<String,Object> reissue(String badge,String request,String operation)throws IOException{return desk("reissue",badge,fields("request_id",RegistrationTransport.id(request)),operation);}

@@ -17,11 +17,11 @@ import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.LongSupplier;
 import lfc.android.api.StaffClient;
+import lfc.android.api.StaffAdmission;
 import lfc.android.api.StaffQueue;
 import lfc.android.api.StaffDesk;
 import lfc.android.api.StaffOperations;
@@ -55,8 +55,8 @@ public final class StaffActivity extends Activity {
     private Spinner shifts;
     private StaffShifts.View shiftProjection;private long shiftUntil;private TextView shiftDetails;
     private Button connect,refreshShifts,shiftApply,scan,enroll,lease,pending,sync,revoke,discard,exit;
-    private String scanValue,scanId,operationId;
-    private boolean onlineUnknown,cached,canScan,hasPending;
+    private final StaffAdmission admission=new StaffAdmission();
+    private boolean cached,canScan,hasPending;
 
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
@@ -175,12 +175,12 @@ public final class StaffActivity extends Activity {
     private void controls(){
         boolean idle=active&&!busy;boolean replacementPending=desk!=null&&desk.hasPending();connect.setEnabled(idle&&!connected);staffProof.setEnabled(idle&&!connected);regProof.setEnabled(idle&&!connected);
         refreshShifts.setEnabled(idle&&connected&&hint("staff.shift.read"));shifts.setEnabled(idle&&connected&&hint("staff.shift.read"));shiftApply.setEnabled(idle&&connected&&hint("staff.shift.read")&&selectedShift()!=null);
-        cameraButton.setEnabled(idle&&connected&&!onlineUnknown&&!replacementPending);
-        credential.setEnabled(idle&&connected&&!onlineUnknown&&!replacementPending&&camera==null);scan.setEnabled(idle&&connected&&!replacementPending&&camera==null);enroll.setEnabled(idle&&connected&&device!=null);
-        lease.setEnabled(idle&&connected&&device!=null&&!cached&&!replacementPending);pending.setEnabled(idle&&connected&&canScan&&!onlineUnknown&&!replacementPending&&camera==null);
+        cameraButton.setEnabled(idle&&connected&&!admission.pending()&&!replacementPending);
+        credential.setEnabled(idle&&connected&&!admission.pending()&&!replacementPending&&camera==null);scan.setEnabled(idle&&connected&&hint("reg.badge.checkin")&&!replacementPending&&camera==null);scan.setText(admission.pending()?"Retry exact online scan":"Online check-in");enroll.setEnabled(idle&&connected&&device!=null);
+        lease.setEnabled(idle&&connected&&device!=null&&!cached&&!replacementPending);pending.setEnabled(idle&&connected&&canScan&&!admission.pending()&&!replacementPending&&camera==null);
         sync.setEnabled(idle&&connected&&hasPending);revoke.setEnabled(idle&&connected&&device!=null);
         discard.setEnabled(idle&&connected&&cached&&!hasPending&&!replacementPending);
-        if(deskView!=null){deskView.controls(connected,idle,desk,!onlineUnknown&&!hasPending);navigation(idle,replacementPending);}
+        if(deskView!=null){deskView.controls(connected,idle,desk,!admission.pending()&&!hasPending);navigation(idle,replacementPending);}
     }
     private interface Task<T>{T run()throws Exception;}
     private interface Done<T>{void apply(T value);}
@@ -268,12 +268,12 @@ public final class StaffActivity extends Activity {
         work(new Task<StaffDesk.Lookup>(){public StaffDesk.Lookup run()throws Exception{return desk.lookup(reference);}},new Done<StaffDesk.Lookup>(){public void apply(StaffDesk.Lookup row){deskView.show(row);status.setText("Scoped Reg registration loaded. Select a badge to review replacement.");}});
     }
     private void confirmReplacement(){
-        if(desk==null||!desk.canReissue()||onlineUnknown||hasPending||busy)return;
+        if(desk==null||!desk.canReissue()||admission.pending()||hasPending||busy)return;
         final StaffDesk.Badge badge=deskView.selected();if(badge==null)return;
         new AlertDialog.Builder(this).setTitle("Replace this synthetic badge?")
             .setMessage("Badge "+badge.id+" • revision "+badge.revision+"\nReg will revoke the currently active credential for the selected badge and issue a replacement. The revision shown is the last observed value. Existing admission status is unchanged. Any cached offline scan lease will be disabled. This is a synthetic test operation only.")
             .setNegativeButton("Cancel",null).setPositiveButton("Confirm replacement",new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface dialog,int which){
-                if(!active||busy||hasPending||onlineUnknown)return;
+                if(!active||busy||hasPending||admission.pending())return;
                 try{desk.prepare(badge);deskView.clearQr();submitReplacement();}
                 catch(Exception unavailable){status.setText("Verified badge selection unavailable. Refresh lookup.");controls();}
             }}).show();
@@ -283,7 +283,7 @@ public final class StaffActivity extends Activity {
         Replacement(BadgeDisplay.Verified badge,QueueState state,long duration){this.badge=badge;this.state=state;this.duration=duration;}
     }
     private void submitReplacement(){
-        if(desk==null||!desk.canRetry()||busy||onlineUnknown||hasPending)return;
+        if(desk==null||!desk.canRetry()||busy||admission.pending()||hasPending)return;
         // Invalidate the local scan lease before the reissue may reach Reg.
         if(queue!=null){queue.disableScans();canScan=false;}
         deskView.clearQr();
@@ -294,6 +294,10 @@ public final class StaffActivity extends Activity {
         if(desk!=null&&desk.hasPending()){
             new AlertDialog.Builder(this).setTitle("Unresolved badge replacement")
                 .setMessage("The result is not confirmed. The encrypted journal retains sent replacement references for the same actor, event and device. Reconnect with fresh proofs to retry the exact operation. Leave and clear the protected display?")
+                .setNegativeButton("Stay",null).setPositiveButton("Leave test workspace",new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int x){leave();finish();}}).show();
+        }else if(admission.pending()){
+            new AlertDialog.Builder(this).setTitle("Unresolved admission")
+                .setMessage("No new admission is confirmed. Retry the exact online scan while this session is active. Leaving clears the memory-only attempt; reconcile with Registration before attempting another scan.")
                 .setNegativeButton("Stay",null).setPositiveButton("Leave test workspace",new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int x){leave();finish();}}).show();
         }else{leave();finish();}
     }
@@ -342,14 +346,14 @@ public final class StaffActivity extends Activity {
     }
     private void toggleCamera(){
         if(camera!=null){stopCamera();controls();return;}
-        if(!active||busy||!connected||onlineUnknown||(desk!=null&&desk.hasPending()))return;
+        if(!active||busy||!connected||admission.pending()||(desk!=null&&desk.hasPending()))return;
         if(checkSelfPermission(android.Manifest.permission.CAMERA)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
             status.setText("Enable camera from the public staff-camera button before sign-in; manual scanner remains available.");return;
         }
         credential.setText("");cameraView=new android.view.TextureView(this);cameraView.setContentDescription("Live test camera preview; no image is saved");
         int position=admissionPanel.indexOfChild(cameraButton);admissionPanel.addView(cameraView,position+1,new LinearLayout.LayoutParams(-1,dp(300)));
         camera=new StaffCamera(this,cameraView,new StaffCamera.Result(){
-            public void decoded(String token){if(!active||!connected||busy||onlineUnknown)return;stopCamera();credential.setText(token);status.setText("QR text captured, not admitted. Choose online check-in or queue explicitly.");controls();}
+            public void decoded(String token){if(!active||!connected||busy||admission.pending())return;stopCamera();credential.setText(token);status.setText("QR text captured, not admitted. Choose online check-in or queue explicitly.");controls();}
             public void unavailable(){stopCamera();if(active){status.setText("Camera unavailable. Manual scanner still available.");controls();}}
         });
         cameraButton.setText("Close test camera");status.setText("Aim at a signed LFC QR badge. No admission until you choose an action.");controls();
@@ -359,18 +363,19 @@ public final class StaffActivity extends Activity {
         if(cameraButton!=null)cameraButton.setText("Open test camera");
     }
     private void online(){
-        if(!onlineUnknown){
-            String value=credential.getText().toString();if(value.isEmpty()||!value.matches("[A-Za-z0-9_.-]{1,2048}")){status.setText("Enter a signed test badge from scanner.");return;}
-            scanValue=value;scanId=UUID.randomUUID().toString();operationId=UUID.randomUUID().toString();onlineUnknown=true;
-        }
-        work(new Task<Map<String,Object>>(){public Map<String,Object> run()throws Exception{return client.checkIn(scanId,operationId,scanValue);}},
+        if(!active||busy||!connected||!hint("reg.badge.checkin")||camera!=null||(desk!=null&&desk.hasPending()))return;
+        final StaffAdmission.Attempt attempt;
+        try{attempt=admission.prepare(credential.getText().toString());}
+        catch(IllegalArgumentException invalid){status.setText("Enter a signed test badge from scanner.");return;}
+        credential.setText("");
+        final String held="No new admission confirmed. Retry the exact online scan.\n"+attempt.references();
+        work(new Task<Map<String,Object>>(){public Map<String,Object> run()throws Exception{return attempt.send(client);}},
             new Done<Map<String,Object>>(){public void apply(Map<String,Object> result){
-                Object delivery=result.get("delivery"),raw=result.get("result");
-                if("responded".equals(delivery)&&raw instanceof Map){
-                    status.setText("Reg check-in result: "+((Map<?,?>)raw).get("status"));
-                    onlineUnknown=false;scanValue=null;scanId=null;operationId=null;credential.setText("");
-                }else status.setText("Delivery "+delivery+". Do not confirm admission. Retry exact online scan.");
-            }});
+                try{
+                    StaffAdmission.Receipt receipt=admission.accept(attempt,result);
+                    status.setText(receipt.describe()+"\n"+attempt.references());
+                }catch(java.io.IOException invalid){status.setText(held);}
+            }},held);
     }
     private static final class QueueState{
         final boolean exists,scan,pending;final int count,confirmed;
@@ -423,7 +428,7 @@ public final class StaffActivity extends Activity {
         clearShift();
         if(content!=null)content.removeAllViews();
         if(staffProof!=null)staffProof.setText("");if(regProof!=null)regProof.setText("");if(credential!=null)credential.setText("");
-        if(dashboard!=null)dashboard.setText("");if(queueState!=null)queueState.setText("");scanValue=null;scanId=null;operationId=null;
+        if(dashboard!=null)dashboard.setText("");if(queueState!=null)queueState.setText("");admission.clear();
         worker.execute(new Runnable(){public void run(){if(queue!=null){queue.disableScans();queue=null;}if(desk!=null){desk.close();desk=null;}if(client!=null){client.close();client=null;}}});worker.shutdown();
     }
     @Override protected void onPause(){leave();if(!isFinishing())finish();super.onPause();}
