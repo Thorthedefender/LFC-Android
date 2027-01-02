@@ -38,7 +38,7 @@ public final class AttendeeActivity extends Activity {
     private Spinner tiers;
     private TextView status,account,reviewText,tierHint,catalogStatus;
     private Button connect,create,catalog,prepare,reviewOrder,removeReserved,pay,newOrder,exit,changePassword,recoveryCode;
-    private boolean reserved,checkoutRequested,removalRequested;
+    private boolean reserved,checkoutRequested,removalRequested,reviewCurrent;
     private AttendeeFlow.Review review;
     private String pendingTier,pendingDiscount; private int pendingQuantity;
     private AlertDialog confirmation;
@@ -138,13 +138,13 @@ public final class AttendeeActivity extends Activity {
         AttendeeFlow.Tier row=chosen instanceof AttendeeFlow.Tier?(AttendeeFlow.Tier)chosen:null;
         if(!selectionLocked)tierHint.setText(row==null?(catalogLoaded?"Choose a currently displayed ticket tier.":"Load a current ticket catalog."):row.quantityHint());
         prepare.setEnabled(idle&&registered&&!terminal&&!reserved&&review==null&&(selectionLocked||(row!=null&&row.displayedLimit()>0)));
-        reviewOrder.setVisibility(reserved&&review==null&&!removalRequested?View.VISIBLE:View.GONE);
-        reviewOrder.setEnabled(idle&&reserved&&review==null&&!removalRequested);
-        reviewOrder.setText(checkoutRequested?"Retry exact order review":"Review and create order");
+        reviewOrder.setVisibility(reserved&&!removalRequested?View.VISIBLE:View.GONE);
+        reviewOrder.setEnabled(idle&&reserved&&!removalRequested);
+        reviewOrder.setText(review!=null?"Refresh exact order review":checkoutRequested?"Retry exact order review":"Review and create order");
         removeReserved.setVisibility(reserved&&!checkoutRequested?View.VISIBLE:View.GONE);
         removeReserved.setEnabled(idle&&reserved&&!checkoutRequested);
         removeReserved.setText(removalRequested?"Retry exact removal":"Remove reservation");
-        pay.setEnabled(idle&&!terminal&&review!=null&&review.paymentRequired());
+        pay.setEnabled(idle&&!terminal&&reviewCurrent&&review!=null&&review.paymentRequired());
         newOrder.setEnabled(idle&&review!=null);newOrder.setVisibility(review!=null?View.VISIBLE:View.GONE);
         pay.setVisibility(review!=null&&review.paymentRequired()&&!terminal?View.VISIBLE:View.GONE);
         if(wallet!=null)wallet.controls(idle,connected,badgeAvailable);
@@ -297,12 +297,12 @@ public final class AttendeeActivity extends Activity {
             }});
     }
     private void reviewReserved(){
-        if(!active||busy||!reserved||removalRequested||review!=null)return;
-        checkoutRequested=true;
+        if(!active||busy||!reserved||removalRequested)return;
+        checkoutRequested=true;reviewCurrent=false;
         reviewText.setText("Order outcome not yet confirmed. Retry this exact order review or inspect Wallet.");
         run(new Task<AttendeeFlow.Review>(){public AttendeeFlow.Review run()throws Exception{return flow.checkoutReserved();}},
             new Done<AttendeeFlow.Review>(){public void accept(AttendeeFlow.Review result){
-                review=result;if(!result.paymentRequired())terminal=true;reviewText.setText("Order "+result.order+"\nProvider total: "+AttendeeFlow.money(result.total)+"\nState: "+result.state+
+                review=result;reviewCurrent=true;if(!result.paymentRequired())terminal=true;reviewText.setText("Order "+result.order+"\nProvider total: "+AttendeeFlow.money(result.total)+"\nState: "+result.state+
                     ("\n"+result.nextStep()));
             }});
     }
@@ -316,18 +316,18 @@ public final class AttendeeActivity extends Activity {
         }});
     }
     private void resetSelection(){
-        review=null;terminal=false;selectionLocked=false;reserved=false;checkoutRequested=false;removalRequested=false;
+        review=null;reviewCurrent=false;terminal=false;selectionLocked=false;reserved=false;checkoutRequested=false;removalRequested=false;
         pendingTier=null;pendingDiscount=null;pendingQuantity=0;
         quantity.setText("1");discount.setText("");catalogLoaded=false;tiers.setAdapter(null);catalogStatus.setText("No current catalog loaded.");pay.setText("Confirm synthetic payment");
     }
     private void promptPayment(){
-        if(!active||busy||terminal||review==null||!review.paymentRequired())return;
+        if(!active||busy||terminal||!reviewCurrent||review==null||!review.paymentRequired())return;
         final AttendeeFlow.Review shown=review;
         confirmation=new AlertDialog.Builder(this).setTitle("Confirm TEST payment")
             .setMessage("Simulate "+AttendeeFlow.money(shown.total)+" for order "+shown.order+"? No funds or card data.")
             .setNegativeButton("Cancel",null).setPositiveButton("Confirm synthetic payment",new android.content.DialogInterface.OnClickListener(){
                 public void onClick(android.content.DialogInterface d,int which){
-                    if(!active||review!=shown)return;
+                    if(!active||!reviewCurrent||review!=shown)return;
                     run(new Task<String>(){public String run()throws Exception{return flow.confirmPayment(shown.order,true);}},
                         new Done<String>(){public void accept(String result){
                             reviewText.setText("Order "+shown.order+"\nSynthetic settlement: "+result+"\nRefresh history to verify authoritative status.");

@@ -45,7 +45,18 @@ public final class Round4CheckoutReplayTest {
             ()->{denied(()->AttendeeFlow.Review.checkout(checkout("pending",1000),OTHER,CART));denied(()->AttendeeFlow.Review.checkout(checkout("pending",1000),ORDER,OTHER));},
             ()->{denied(()->AttendeeFlow.Review.checkout(checkout("pending",0),ORDER,CART));denied(()->AttendeeFlow.Review.checkout(checkout("conflict",1000),ORDER,CART));},
             ()->{AttendeeFlow.Review r=AttendeeFlow.Review.checkout(checkout("confirmed",1000),ORDER,CART);require(!r.paymentRequired()&&r.nextStep().contains("receipt"),"Already confirmed paid order needs receipt, not payment");},
-            ()->{AttendeeFlow.Review r=AttendeeFlow.Review.checkout(checkout("pending",1000),ORDER,CART);require(r.paymentRequired()&&r.nextStep().contains("confirm synthetic payment"),"Pending checkout explicit confirmation");}
+            ()->{AttendeeFlow.Review r=AttendeeFlow.Review.checkout(checkout("pending",1000),ORDER,CART);require(r.paymentRequired()&&r.nextStep().contains("confirm synthetic payment"),"Pending checkout explicit confirmation");},
+            ()->{AttendeeFlow.Review r=AttendeeFlow.Review.checkout(checkout("pending",1000),ORDER,CART);
+                Map<String,Object> pending=closed("pending");pending.put("payment_status","pending");
+                require(AttendeeFlow.Review.refreshed(pending,r).paymentRequired(),"Exact coherent pending receipt");
+                pending.put("payment_status","captured");denied(()->AttendeeFlow.Review.refreshed(pending,r));
+                pending.put("payment_status","pending");pending.put("captured_minor",1L);denied(()->AttendeeFlow.Review.refreshed(pending,r));},
+            ()->{AttendeeFlow.Review r=AttendeeFlow.Review.checkout(checkout("pending",1000),ORDER,CART);
+                AttendeeFlow.Review result=AttendeeFlow.Review.refreshed(closed("cancelled"),r);
+                require(!result.paymentRequired()&&"cancelled".equals(result.state),"Final refresh");
+                denied(()->AttendeeFlow.Review.refreshed(closed("expired"),result));
+                Map<String,Object> wrong=closed("cancelled");wrong.put("order_id",OTHER);denied(()->AttendeeFlow.Review.refreshed(wrong,r));
+                wrong.put("order_id",ORDER);wrong.put("total_minor",1001L);denied(()->AttendeeFlow.Review.refreshed(wrong,r));}
         };
         for(Check check:checks){check.run();pass++;}
         System.out.println(pass+"/"+checks.length+" checks");

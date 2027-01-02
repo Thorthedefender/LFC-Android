@@ -91,6 +91,25 @@ public final class AttendeeFlow implements AutoCloseable {
                 throw new IOException("Order review does not match exact checkout");
             return review;
         }
+        /** A reviewed order is refreshed through its scoped read-only receipt,
+         * never by creating another checkout or changing its reviewed amount. */
+        static Review refreshed(Map<?,?> receipt,Review previous)throws IOException{
+            if(!previous.order.equals(receipt.get("order_id"))||!"USD".equals(receipt.get("currency"))||
+                number(receipt,"total_minor")!=previous.total||!(receipt.get("receipt_available") instanceof Boolean))
+                throw new IOException("Order refresh does not match exact review");
+            String status=text(receipt,"status",40);
+            if(!"pending".equals(previous.state)&&!previous.state.equals(status))throw new UnresolvedOrderException();
+            if("pending".equals(status)){
+                String payment=text(receipt,"payment_status",40);
+                if(previous.total==0||!("pending".equals(payment)||"declined".equals(payment)||"unavailable".equals(payment)||"voided".equals(payment))||!Boolean.FALSE.equals(receipt.get("receipt_available"))||
+                    number(receipt,"captured_minor")!=0||number(receipt,"refunded_minor")!=0||number(receipt,"net_paid_minor")!=0)
+                    throw new IOException("Inconsistent pending order receipt");
+            }else finalState(receipt,previous);
+            Map<String,Object> values=new java.util.LinkedHashMap<>();
+            values.put("order_id",previous.order);values.put("currency","USD");
+            values.put("state",status);values.put("total_minor",previous.total);
+            return new Review(values,previous.order);
+        }
         private static boolean closedState(String state){return "cancelled".equals(state)||"expired".equals(state);}
         public boolean paymentRequired(){return "pending".equals(state)&&total>0;}
         public String nextStep(){
@@ -114,7 +133,7 @@ public final class AttendeeFlow implements AutoCloseable {
     }
     private static final class Attempt {
         final String tier,discount,hold=id(),cart=id(),order=id(),payment=id();
-        final int count; int stage; boolean removing,checkoutStarted; Reservation reservation; Review review;
+        final int count; int stage; boolean removing,checkoutStarted,reviewCurrent; Reservation reservation; Review review;
         Attempt(String tier,int count,String discount){this.tier=tier;this.count=count;this.discount=discount;}
         boolean matches(String t,int q,String d){return tier.equals(t)&&count==q&&java.util.Objects.equals(discount,d);}
     }
@@ -205,7 +224,10 @@ public final class AttendeeFlow implements AutoCloseable {
         guard();Attempt a=attempt;
         if(a==null||a.stage<3||a.removing)throw new IOException("Reserve or resolve removal first");
         a.checkoutStarted=true;
+        a.reviewCurrent=false;
         if(a.stage==3){a.review=Review.checkout(client.checkout(a.cart,a.order),a.order,a.cart);a.stage=4;}
+        else a.review=Review.refreshed(client.receipt(a.order),a.review);
+        guard();a.reviewCurrent=true;
         return a.review;
     }
     /** Portable compatibility path, keeps exact replay of pre-existing orders. */
@@ -219,7 +241,7 @@ public final class AttendeeFlow implements AutoCloseable {
     /** No caller can initiate synthetic payment without the reviewed order and explicit confirmation. */
     public String confirmPayment(String reviewedOrder,boolean confirmed)throws IOException{
         guard();Attempt a=attempt;
-        if(!confirmed||a==null||a.review==null||!a.review.order.equals(reviewedOrder)||!a.review.paymentRequired())
+        if(!confirmed||a==null||a.review==null||!a.reviewCurrent||!a.review.order.equals(reviewedOrder)||!a.review.paymentRequired())
             throw new IOException("Explicit synthetic checkout confirmation required");
         Object value=client.syntheticPayment(a.order,a.payment).get("state");
         if("captured".equals(value)||"pending".equals(value)||"declined".equals(value)||"unavailable".equals(value)||"conflict".equals(value))return (String)value;

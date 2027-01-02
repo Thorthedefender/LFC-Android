@@ -22,7 +22,7 @@ def run(candidate,staff,reg,interactive=False):
     return run_suite(candidate,staff,reg,interactive=interactive)
 
 
-def run_suite(candidate,staff,reg,*,interactive=False,cart_classes=None,reconnect=False):
+def run_suite(candidate,staff,reg,*,interactive=False,cart_classes=None,reconnect=False,refresh_review=False):
     """Fixture only; caller independently verifies exact owning source or packages."""
     foundation=parse_pin((ROOT/"config/foundation-pin.json").read_bytes(),"LFC-Android")
     artifacts=verify_pin(candidate,foundation)
@@ -99,7 +99,7 @@ def run_suite(candidate,staff,reg,*,interactive=False,cart_classes=None,reconnec
             signing=Ed25519PrivateKey.generate();rail=SyntheticRail(root/"rail",SecretValue(signing.private_bytes_raw()),profile="test")
             badge=Ed25519PrivateKey.generate();credential=BadgeCredential(SecretValue(badge.private_bytes_raw()),badge.public_key().public_bytes_raw(),profile="test")
             provider=RegistrationProvider(regroot,attendee_trust,Introspector(),staff_client,profile="test",clock=clock,rail=rail,settlement_key=signing.public_key().public_bytes_raw(),badge_credential=credential,client=ANDROID_CLIENT)
-            if cart_classes is not None:
+            if cart_classes is not None and not refresh_review:
                 from unittest.mock import patch
                 original=provider.invoke
                 lost=set()
@@ -111,6 +111,32 @@ def run_suite(candidate,staff,reg,*,interactive=False,cart_classes=None,reconnec
                         return 503,{"code":"UNAVAILABLE"}
                     return result
                 cleanup.enter_context(patch.object(provider,"invoke",side_effect=lost_reply))
+            if refresh_review:
+                from unittest.mock import patch
+                original=provider.invoke
+                observation={"order":None,"cancelled":False,"receipts":0,"checkouts":0,"payments":0}
+                def review_reply(token,org,event,command,body):
+                    if command=="history" and observation["order"] and not observation["cancelled"]:
+                        from reg_system.identity import AttendeeAuthority
+                        from reg_system.orders import Orders
+                        with LocalStore(StoreConfig(regroot,"LFC-Reg-System","test")) as store:
+                            authority=AttendeeAuthority(store,attendee_trust,Introspector(),clock=clock)
+                            second=authority.open_session(token,ANDROID_CLIENT)
+                            assert Orders(store,authority,None,clock=clock).cancel_pending(second.secret,token,ANDROID_CLIENT,scope,observation["order"])=="cancelled"
+                            authority.close_session(second.secret,token,ANDROID_CLIENT)
+                        observation["cancelled"]=True
+                    result=original(token,org,event,command,body)
+                    if command=="checkout" and result[0]==200:
+                        observation["checkouts"]+=1
+                        observation["order"]=body["order_id"]
+                    if command=="test-payment":observation["payments"]+=1
+                    if command=="receipt" and result[0]==200:
+                        observation["receipts"]+=1
+                        if observation["receipts"]==1:
+                            return 200,dict(result[1],total_minor=result[1]["total_minor"]+1)
+                        if observation["receipts"]==2:return 503,{"code":"UNAVAILABLE"}
+                    return result
+                cleanup.enter_context(patch.object(provider,"invoke",side_effect=review_reply))
             origin=serve(RegistrationServer(provider,tls,profile="test"))
             paths=[]
             for index,secret in enumerate((proof,other,web)):
@@ -130,6 +156,14 @@ def run_suite(candidate,staff,reg,*,interactive=False,cart_classes=None,reconnec
                 print("Press Enter to stop and remove the disposable fixture.",flush=True)
                 try:input()
                 except (EOFError,KeyboardInterrupt):pass
+                return 0
+            if refresh_review:
+                subprocess.run(["java","-cp",str(cart_classes),"lfc.android.Round4CheckoutRefreshTest",origin,org,event,str(cert),paths[0]],check=True,timeout=40)
+                assert observation["order"] and observation["cancelled"] and observation["receipts"]==4 and observation["checkouts"]==1 and observation["payments"]==0
+                with LocalStore(StoreConfig(regroot,"LFC-Reg-System","test")) as store:
+                    assert store.connection.execute("SELECT count(*) FROM reg_orders").fetchone()==(1,)
+                    assert store.connection.execute("SELECT count(*) FROM ticket_holds").fetchone()==(2,)
+                    assert store.connection.execute("SELECT count(*) FROM payment_intents").fetchone()==(0,)
                 return 0
             if cart_classes is not None and reconnect:
                 from datetime import datetime,timezone
