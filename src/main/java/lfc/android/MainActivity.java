@@ -20,7 +20,12 @@ import lfc.android.api.LaunchUpdateNotice;
 public final class MainActivity extends Activity {
     private PublicApplication application;
     private TextView heading,status,description;
-    private Button home,schedule,media,notices,markRead;
+    private Button home,schedule,media,notices,vendors,markRead;
+    private LinearLayout vendorControls;
+    private android.widget.EditText vendorQuery;
+    private Button vendorKindButton,vendorSearch,vendorClear,vendorRefresh;
+    private VendorDirectory selectedVendors;
+    private String vendorKind="",vendorEvent="";
     private Switch optionalNews;
     private LinearLayout gallery,scheduleSearchControls;
     private android.widget.EditText scheduleQuery;
@@ -52,7 +57,7 @@ public final class MainActivity extends Activity {
         if(state!=null){
             if("SCHEDULE".equals(state.getString("destination")))application.shell().navigate(MobileShell.Destination.SCHEDULE);
             String prior=state.getString("section");
-            if("media".equals(prior)||"notices".equals(prior)||"schedule".equals(prior))section=prior;
+            if("media".equals(prior)||"notices".equals(prior)||"schedule".equals(prior)||"vendors".equals(prior))section=prior;
         }
         ScrollView scroll=new ScrollView(this);
         LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);
@@ -63,7 +68,7 @@ public final class MainActivity extends Activity {
         description=label(16);status=label(16);
         if(android.os.Build.VERSION.SDK_INT>=19)status.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
         navigation=new LinearLayout(this);
-        home=button("Home");schedule=button("Schedule");media=button("Maps & media");notices=button("Notices");markRead=button("Mark displayed notices read");
+        home=button("Home");schedule=button("Schedule");media=button("Maps & media");notices=button("Notices");vendors=button("Vendors");markRead=button("Mark displayed notices read");
         optionalNews=new Switch(this);optionalNews.setText("Show optional news in app");optionalNews.setChecked(getPreferences(MODE_PRIVATE).getBoolean("news",false));
         gallery=new LinearLayout(this);gallery.setOrientation(LinearLayout.VERTICAL);
         scheduleSearchControls=new LinearLayout(this);scheduleSearchControls.setOrientation(LinearLayout.VERTICAL);
@@ -81,6 +86,16 @@ public final class MainActivity extends Activity {
         scheduleRoomButton.setOnClickListener(v->chooseScheduleFilter(false));
         scheduleSearchControls.addView(scheduleZoneButton);scheduleSearchControls.addView(scheduleDayButton);scheduleSearchControls.addView(scheduleRoomButton);
         scheduleSearchControls.addView(scheduleQuery);scheduleSearchControls.addView(searchSchedule);scheduleSearchControls.addView(clearScheduleSearch);
+        vendorControls=new LinearLayout(this);vendorControls.setOrientation(LinearLayout.VERTICAL);
+        vendorQuery=new android.widget.EditText(this);vendorQuery.setSingleLine(true);vendorQuery.setHint("Search published vendors");
+        vendorQuery.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(VendorDirectory.MAX_QUERY)});
+        vendorKindButton=button("All vendors");vendorSearch=button("Search vendors");vendorClear=button("Clear search and category");vendorRefresh=button("Refresh published vendors");
+        vendorRefresh.setOnClickListener(v->render());
+        vendorKindButton.setOnClickListener(v->chooseVendorKind());
+        vendorSearch.setOnClickListener(v->applyVendorSearch());
+        vendorClear.setOnClickListener(v->{vendorQuery.setText("");vendorKind="";applyVendorSearch();});
+        for(android.view.View v:new android.view.View[]{vendorRefresh,vendorKindButton,vendorQuery,vendorSearch,vendorClear})vendorControls.addView(v);
+        vendors.setOnClickListener(v->{if(application.shell().navigate(MobileShell.Destination.HOME)){section="vendors";render();}});
         home.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){if(application.shell().navigate(MobileShell.Destination.HOME)){section="home";render();}}});
         schedule.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){if(application.shell().navigate(MobileShell.Destination.SCHEDULE)){section="schedule";render();}}});
         media.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){if(application.shell().navigate(MobileShell.Destination.HOME)){section="media";render();}}});
@@ -92,8 +107,8 @@ public final class MainActivity extends Activity {
             for(String previous:getPreferences(MODE_PRIVATE).getStringSet("seen-"+inbox.eventId,java.util.Collections.<String>emptySet())){if(seen.size()>=200)break;seen.add(previous);}
             getPreferences(MODE_PRIVATE).edit().putStringSet("seen-"+inbox.eventId,seen).apply();render();
         }});
-        navigation.addView(home);navigation.addView(schedule);navigation.addView(media);navigation.addView(notices);
-        content.addView(heading);content.addView(navigation);content.addView(scheduleSearchControls);content.addView(description);content.addView(optionalNews);content.addView(markRead);content.addView(gallery);content.addView(status);
+        navigation.addView(home);navigation.addView(schedule);navigation.addView(media);navigation.addView(notices);navigation.addView(vendors);
+        content.addView(heading);content.addView(navigation);content.addView(scheduleSearchControls);content.addView(vendorControls);content.addView(description);content.addView(optionalNews);content.addView(markRead);content.addView(gallery);content.addView(status);
         TextView connectionHeading=label(20);connectionHeading.setText("Your convention workspace");if(android.os.Build.VERSION.SDK_INT>=28)connectionHeading.setAccessibilityHeading(true);
         connectionStatus=label(16);connectionStatus.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
         Button accountConnect=button("Pair staff or legacy test account");accountConnect.setOnClickListener(v->AccountSetup.open(MainActivity.this,()->{refreshConnection();render();}));
@@ -248,7 +263,7 @@ public final class MainActivity extends Activity {
         application.shell().configure(Math.max(200,Math.min(10000,width)),Math.max(.5f,Math.min(5f,fontScale)));
         boolean compact=application.shell().compact();
         navigation.setOrientation(compact?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
-        for(Button b:new Button[]{home,schedule,media,notices}){
+        for(Button b:new Button[]{home,schedule,media,notices,vendors}){
             b.setLayoutParams(compact?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1));
         }
     }
@@ -295,18 +310,41 @@ public final class MainActivity extends Activity {
     private void scheduleSearchAvailable(boolean available){
         scheduleQuery.setEnabled(available);searchSchedule.setEnabled(available);clearScheduleSearch.setEnabled(available);scheduleZoneButton.setEnabled(available);scheduleDayButton.setEnabled(available);scheduleRoomButton.setEnabled(available);
     }
+    private void chooseVendorKind(){
+        final VendorDirectory viewed=selectedVendors;
+        if(viewed==null)return;
+        new android.app.AlertDialog.Builder(this).setTitle("Vendor category")
+            .setItems(new String[]{"All vendors","Artists","Dealers"},(dialog,which)->{
+                if(selectedVendors!=viewed||suspended||isDestroyed())return;
+                vendorKind=which==1?"artist":which==2?"dealer":"";
+                applyVendorSearch();
+            }).show();
+    }
+    private void applyVendorSearch(){
+        if(suspended||isDestroyed()||selectedVendors==null||!"vendors".equals(section))return;
+        if(!vendorEvent.equals(selectedVendors.eventId)){vendorEvent=selectedVendors.eventId;vendorKind="";vendorQuery.setText("");}
+        VendorDirectory result=selectedVendors.filter(vendorQuery.getText().toString(),vendorKind);
+        vendorKindButton.setText("artist".equals(vendorKind)?"Artists":"dealer".equals(vendorKind)?"Dealers":"All vendors");
+        description.setText(result.body);status.setText(result.status);
+    }
+    private void vendorControlsAvailable(boolean available){
+        vendorQuery.setEnabled(available);vendorKindButton.setEnabled(available);vendorSearch.setEnabled(available);vendorClear.setEnabled(available);
+    }
     private void render(){
         MobileShell.Destination destination=application.shell().destination();
         if(pending!=null)pending.cancel(true);
         final String view=section;
         selectedSchedule=null;scheduleSearchAvailable(false);
+        selectedVendors=null;vendorControlsAvailable(false);
+        vendorControls.setVisibility("vendors".equals(view)?android.view.View.VISIBLE:android.view.View.GONE);
+        if(!"vendors".equals(view)){vendorQuery.setText("");vendorKind="";vendorEvent="";}
         scheduleSearchControls.setVisibility("schedule".equals(view)?android.view.View.VISIBLE:android.view.View.GONE);
         if(!"schedule".equals(view)){scheduleQuery.setText("");scheduleDay="";scheduleRoom="";scheduleEvent="";}
         optionalNews.setVisibility("notices".equals(view)?android.view.View.VISIBLE:android.view.View.GONE);
         markRead.setVisibility("notices".equals(view)?android.view.View.VISIBLE:android.view.View.GONE);markRead.setEnabled(false);
         gallery.removeAllViews();inbox=null;
-        heading.setText("notices".equals(view)?"Public notices":"media".equals(view)?"Maps & media":destination==MobileShell.Destination.SCHEDULE?"Event schedule":"Louisiana Furry Convention");
-        description.setText(destination==MobileShell.Destination.SCHEDULE?
+        heading.setText("vendors".equals(view)?"Published vendors":"notices".equals(view)?"Public notices":"media".equals(view)?"Maps & media":destination==MobileShell.Destination.SCHEDULE?"Event schedule":"Louisiana Furry Convention");
+        description.setText("vendors".equals(view)?"No published vendor directory is connected yet.":destination==MobileShell.Destination.SCHEDULE?
             "No published schedule is connected yet.":"Public information and event tools. Attendee and staff have separate sign-ins; import a private signed test profile to connect.");
         status.setText(application.status());
         final int request=++generation;final boolean news=optionalNews.isChecked();
@@ -314,11 +352,13 @@ public final class MainActivity extends Activity {
         if(currentFeed!=null&&destination!=null){
             status.setText("Loading test public feed…");
             pending=worker.submit(new Runnable(){public void run(){
-                String body,state;ScheduleContent scheduleResult=null;NoticeInbox noticeList=null;List<Bitmap> images=new ArrayList<>();List<String> descriptions=new ArrayList<>();
+                String body,state;ScheduleContent scheduleResult=null;VendorDirectory vendorsResult=null;NoticeInbox noticeList=null;List<Bitmap> images=new ArrayList<>();List<String> descriptions=new ArrayList<>();
                 try{
                     if(destination==MobileShell.Destination.SCHEDULE){
                         scheduleResult=currentFeed.schedule(getCacheDir().toPath().resolve("public"),System.currentTimeMillis()/1000);
                         body=scheduleResult.body;state=scheduleResult.status;
+                    }else if("vendors".equals(view)){
+                        vendorsResult=currentFeed.vendorDirectory();body=vendorsResult.body;state=vendorsResult.status;
                     }else if("notices".equals(view)){
                         lfc.android.api.PublicContent data=currentFeed.published();
                         Set<String> saved=getPreferences(MODE_PRIVATE).getStringSet("seen-"+data.eventId,java.util.Collections.<String>emptySet());
@@ -335,15 +375,15 @@ public final class MainActivity extends Activity {
                         }
                         body=images.isEmpty()?"No current approved media.":"Current approved media preview (up to three images).";state="Website publication checked at "+data.asOf;
                     }else{
-                        EditorialContent result=currentFeed.content();body=result.body+"\n\nPublished vendors\n"+currentFeed.vendors();state=result.status;
+                        EditorialContent result=currentFeed.content();body=result.body;state=result.status;
                     }
-                }catch(Exception unavailable){body="Public content unavailable.";state="No verified current feed";}
-                final String rendered=body,verifiedStatus=state;final NoticeInbox current=noticeList;final ScheduleContent currentSchedule=scheduleResult;
-                runOnUiThread(new Runnable(){public void run(){if(!suspended&&!isDestroyed()&&request==generation){description.setText(rendered);status.setText(verifiedStatus);selectedSchedule=currentSchedule;scheduleSearchAvailable(currentSchedule!=null);if(currentSchedule!=null){heading.setText(currentSchedule.title);applyScheduleSearch();}inbox=current;markRead.setEnabled(inbox!=null&&!inbox.notices.isEmpty());
+                }catch(Exception unavailable){body="vendors".equals(view)?"Current vendor directory unavailable.":"Public content unavailable.";state="No verified current feed";}
+                final String rendered=body,verifiedStatus=state;final NoticeInbox current=noticeList;final ScheduleContent currentSchedule=scheduleResult;final VendorDirectory currentVendors=vendorsResult;
+                runOnUiThread(new Runnable(){public void run(){if(!suspended&&!isDestroyed()&&request==generation){description.setText(rendered);status.setText(verifiedStatus);selectedSchedule=currentSchedule;scheduleSearchAvailable(currentSchedule!=null);if(currentSchedule!=null){heading.setText(currentSchedule.title);applyScheduleSearch();}selectedVendors=currentVendors;vendorControlsAvailable(currentVendors!=null);if(currentVendors!=null){applyVendorSearch();}inbox=current;markRead.setEnabled(inbox!=null&&!inbox.notices.isEmpty());
                     for(int i=0;i<images.size();i++){ImageView image=new ImageView(MainActivity.this);image.setAdjustViewBounds(true);image.setMaxHeight(dp(420));image.setImageBitmap(images.get(i));image.setContentDescription(descriptions.get(i));gallery.addView(image);TextView caption=label(14);caption.setText(descriptions.get(i));gallery.addView(caption);}}}});
             }});
         }
-        home.setSelected("home".equals(view));media.setSelected("media".equals(view));notices.setSelected("notices".equals(view));
+        home.setSelected("home".equals(view));media.setSelected("media".equals(view));notices.setSelected("notices".equals(view));vendors.setSelected("vendors".equals(view));
         schedule.setSelected(destination==MobileShell.Destination.SCHEDULE);
     }
 
@@ -356,7 +396,7 @@ public final class MainActivity extends Activity {
     @Override protected void onPause(){
         closeUpdateNotice();
         AccountSetup.cancel();LocalAttendeeSetup.closePending();
-        if(application!=null&&!suspended){application.suspend();suspended=true;selectedSchedule=null;scheduleSearchAvailable(false);++generation;++updateGeneration;if(updatePending!=null)updatePending.cancel(true);if(updateResult!=null)updateResult.setText("No verified current test update offer.");}
+        if(application!=null&&!suspended){application.suspend();suspended=true;selectedSchedule=null;scheduleSearchAvailable(false);selectedVendors=null;vendorControlsAvailable(false);++generation;++updateGeneration;if(updatePending!=null)updatePending.cancel(true);if(updateResult!=null)updateResult.setText("No verified current test update offer.");}
         super.onPause();
     }
 

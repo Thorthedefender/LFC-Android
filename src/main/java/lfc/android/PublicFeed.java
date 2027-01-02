@@ -45,12 +45,6 @@ public final class PublicFeed {
     public EditorialContent content()throws Exception{return new EditorialContent(published());}
     public byte[] media(PublicContent.Media asset)throws Exception{if(!asset.path.equals("/events/"+org+"/"+event+"/media/"+asset.id+".png"))throw new IllegalArgumentException("Wrong scope");return website.getImage(asset);}
     public ScheduleContent schedule(Path cache,long epoch)throws Exception{return new ScheduleContent(new PublicScheduleCache(cache).refresh(staff,event,epoch));}
-    public String vendors()throws Exception{
-        StringBuilder b=new StringBuilder();
-        for(PublicVendors.Entry entry:PublicVendors.fetch(staff,event).entries){
-            if(b.length()+entry.name.length()>60000)break;
-            b.append(entry.name).append(" (").append(entry.kind).append(")\n");
-        }
-        return b.length()==0?"No published vendors.":b.toString();
-    }
+    public VendorDirectory vendorDirectory()throws Exception{return new VendorDirectory(PublicVendors.fetch(staff,event));}
+    public String vendors()throws Exception{return vendorDirectory().body;}
 }
