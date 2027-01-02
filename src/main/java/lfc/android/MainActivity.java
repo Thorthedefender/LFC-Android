@@ -24,7 +24,9 @@ public final class MainActivity extends Activity {
     private Switch optionalNews;
     private LinearLayout gallery,scheduleSearchControls;
     private android.widget.EditText scheduleQuery;
-    private Button searchSchedule,clearScheduleSearch;
+    private Button searchSchedule,clearScheduleSearch,scheduleZoneButton,scheduleDayButton,scheduleRoomButton;
+    private java.time.ZoneId scheduleZone=java.time.ZoneId.of("UTC");
+    private String scheduleDay="",scheduleRoom="",scheduleEvent="";
     private ScheduleContent selectedSchedule;
     private String section="home";
     private NoticeInbox inbox;
@@ -68,9 +70,16 @@ public final class MainActivity extends Activity {
         scheduleQuery=new android.widget.EditText(this);scheduleQuery.setSingleLine(true);
         scheduleQuery.setHint("Search title, description or room");
         scheduleQuery.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(ScheduleContent.MAX_QUERY)});
-        searchSchedule=button("Search schedule");clearScheduleSearch=button("Clear search");
+        searchSchedule=button("Search schedule");clearScheduleSearch=button("Clear search and filters");
         searchSchedule.setOnClickListener(v->applyScheduleSearch());
-        clearScheduleSearch.setOnClickListener(v->{scheduleQuery.setText("");applyScheduleSearch();});
+        clearScheduleSearch.setOnClickListener(v->{scheduleQuery.setText("");scheduleDay="";scheduleRoom="";applyScheduleSearch();});
+        scheduleZoneButton=button("Time zone: UTC");
+        scheduleDayButton=button("All start days");
+        scheduleRoomButton=button("All rooms");
+        scheduleZoneButton.setOnClickListener(v->chooseScheduleZone());
+        scheduleDayButton.setOnClickListener(v->chooseScheduleFilter(true));
+        scheduleRoomButton.setOnClickListener(v->chooseScheduleFilter(false));
+        scheduleSearchControls.addView(scheduleZoneButton);scheduleSearchControls.addView(scheduleDayButton);scheduleSearchControls.addView(scheduleRoomButton);
         scheduleSearchControls.addView(scheduleQuery);scheduleSearchControls.addView(searchSchedule);scheduleSearchControls.addView(clearScheduleSearch);
         home.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){if(application.shell().navigate(MobileShell.Destination.HOME)){section="home";render();}}});
         schedule.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){if(application.shell().navigate(MobileShell.Destination.SCHEDULE)){section="schedule";render();}}});
@@ -244,13 +253,47 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void chooseScheduleZone(){
+        if(selectedSchedule==null)return;
+        final ScheduleContent viewed=selectedSchedule;
+        final java.time.ZoneId device=java.time.ZoneId.systemDefault();
+        new android.app.AlertDialog.Builder(this).setTitle("Display schedule times")
+            .setItems(new String[]{"UTC","Device time ("+device.getId()+")"},(dialog,which)->{
+                if(selectedSchedule!=viewed||suspended||isDestroyed())return;
+                scheduleZone=which==0?java.time.ZoneId.of("UTC"):device;
+                scheduleDay="";applyScheduleSearch();
+            }).show();
+    }
+
+    private void chooseScheduleFilter(boolean day){
+        if(selectedSchedule==null)return;
+        final ScheduleContent viewed=selectedSchedule;
+        final List<String> values=day?viewed.days(scheduleZone):viewed.rooms();
+        final String[] labels=new String[values.size()+1];
+        labels[0]=day?"All start days":"All rooms";
+        for(int i=0;i<values.size();i++)labels[i+1]=values.get(i);
+        new android.app.AlertDialog.Builder(this).setTitle(day?"Session start day":"Published room")
+            .setItems(labels,(dialog,which)->{
+                if(selectedSchedule!=viewed||suspended||isDestroyed())return;
+                String selection=which==0?"":values.get(which-1);
+                if(day)scheduleDay=selection;else scheduleRoom=selection;
+                applyScheduleSearch();
+            }).show();
+    }
+
     private void applyScheduleSearch(){
         if(suspended||isDestroyed()||selectedSchedule==null||!"schedule".equals(section))return;
-        ScheduleContent result=selectedSchedule.search(scheduleQuery.getText().toString());
+        if(!scheduleEvent.equals(selectedSchedule.eventId)){
+            scheduleEvent=selectedSchedule.eventId;scheduleDay="";scheduleRoom="";
+        }
+        ScheduleContent result=selectedSchedule.filter(scheduleQuery.getText().toString(),scheduleZone,scheduleDay,scheduleRoom);
+        scheduleZoneButton.setText("Time zone: "+scheduleZone.getId());
+        scheduleDayButton.setText(scheduleDay.isEmpty()?"All start days":"Starts on: "+scheduleDay);
+        scheduleRoomButton.setText(scheduleRoom.isEmpty()?"All rooms":"Room: "+scheduleRoom);
         description.setText(result.body);status.setText(result.status);
     }
     private void scheduleSearchAvailable(boolean available){
-        scheduleQuery.setEnabled(available);searchSchedule.setEnabled(available);clearScheduleSearch.setEnabled(available);
+        scheduleQuery.setEnabled(available);searchSchedule.setEnabled(available);clearScheduleSearch.setEnabled(available);scheduleZoneButton.setEnabled(available);scheduleDayButton.setEnabled(available);scheduleRoomButton.setEnabled(available);
     }
     private void render(){
         MobileShell.Destination destination=application.shell().destination();
@@ -258,7 +301,7 @@ public final class MainActivity extends Activity {
         final String view=section;
         selectedSchedule=null;scheduleSearchAvailable(false);
         scheduleSearchControls.setVisibility("schedule".equals(view)?android.view.View.VISIBLE:android.view.View.GONE);
-        if(!"schedule".equals(view))scheduleQuery.setText("");
+        if(!"schedule".equals(view)){scheduleQuery.setText("");scheduleDay="";scheduleRoom="";scheduleEvent="";}
         optionalNews.setVisibility("notices".equals(view)?android.view.View.VISIBLE:android.view.View.GONE);
         markRead.setVisibility("notices".equals(view)?android.view.View.VISIBLE:android.view.View.GONE);markRead.setEnabled(false);
         gallery.removeAllViews();inbox=null;
@@ -296,7 +339,7 @@ public final class MainActivity extends Activity {
                     }
                 }catch(Exception unavailable){body="Public content unavailable.";state="No verified current feed";}
                 final String rendered=body,verifiedStatus=state;final NoticeInbox current=noticeList;final ScheduleContent currentSchedule=scheduleResult;
-                runOnUiThread(new Runnable(){public void run(){if(!suspended&&!isDestroyed()&&request==generation){description.setText(rendered);status.setText(verifiedStatus);selectedSchedule=currentSchedule;scheduleSearchAvailable(currentSchedule!=null);if(currentSchedule!=null)applyScheduleSearch();inbox=current;markRead.setEnabled(inbox!=null&&!inbox.notices.isEmpty());
+                runOnUiThread(new Runnable(){public void run(){if(!suspended&&!isDestroyed()&&request==generation){description.setText(rendered);status.setText(verifiedStatus);selectedSchedule=currentSchedule;scheduleSearchAvailable(currentSchedule!=null);if(currentSchedule!=null){heading.setText(currentSchedule.title);applyScheduleSearch();}inbox=current;markRead.setEnabled(inbox!=null&&!inbox.notices.isEmpty());
                     for(int i=0;i<images.size();i++){ImageView image=new ImageView(MainActivity.this);image.setAdjustViewBounds(true);image.setMaxHeight(dp(420));image.setImageBitmap(images.get(i));image.setContentDescription(descriptions.get(i));gallery.addView(image);TextView caption=label(14);caption.setText(descriptions.get(i));gallery.addView(caption);}}}});
             }});
         }
