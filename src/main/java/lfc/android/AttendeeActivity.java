@@ -160,6 +160,7 @@ public final class AttendeeActivity extends Activity {
             try{if(active){value=task.run();success=true;}}
             catch(AttendeeFlow.ExistingOrderException unresolved){reason=1;}
             catch(AttendeeFlow.UnresolvedOrderException unresolved){reason=2;}
+            catch(AttendeeFlow.ExpiredReservationException expired){reason=3;}
             catch(Exception ignored){}
             final boolean ok=success;final T result=value;final int failure=reason;
             runOnUiThread(new Runnable(){public void run(){
@@ -169,6 +170,10 @@ public final class AttendeeActivity extends Activity {
                     catch(RuntimeException invalid){status.setText("Unexpected result; sign out and reconnect.");}}
                 else if(failure==1){selectionLocked=false;pendingTier=null;pendingDiscount=null;status.setText("An existing pending order or limited owning history prevents a new checkout. Open Wallet and inspect your orders; resolve pending items with the registration desk.");}
                 else if(failure==2)status.setText("The current order is not authoritatively final. Review the exact current order in Wallet before trying again. No new checkout started.");
+                else if(failure==3){
+                    resetSelection();reviewText.setText("Registration-System confirmed the exact reservation expired without creating an order.");
+                    status.setText("Reservation expired. Load the current catalog and select tickets again.");
+                }
                 else status.setText("Request unavailable or denied. Retry only the same operation, or sign out and inspect your order history.");
                 controls();
             }});

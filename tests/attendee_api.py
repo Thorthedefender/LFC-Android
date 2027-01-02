@@ -22,7 +22,7 @@ def run(candidate,staff,reg,interactive=False):
     return run_suite(candidate,staff,reg,interactive=interactive)
 
 
-def run_suite(candidate,staff,reg,*,interactive=False,cart_classes=None,reconnect=False,refresh_review=False):
+def run_suite(candidate,staff,reg,*,interactive=False,cart_classes=None,reconnect=False,refresh_review=False,expire_review=False):
     """Fixture only; caller independently verifies exact owning source or packages."""
     foundation=parse_pin((ROOT/"config/foundation-pin.json").read_bytes(),"LFC-Android")
     artifacts=verify_pin(candidate,foundation)
@@ -86,6 +86,11 @@ def run_suite(candidate,staff,reg,*,interactive=False,cart_classes=None,reconnec
                 assert admin.pool(admin_token,scope,pool,"Synthetic pool",5)=="created"
                 assert admin.tier(admin_token,scope,tier,pool,"Synthetic weekend pass",1000,"2027-01-01T00:00:00.000Z","2027-12-01T00:00:00.000Z","verified-attendee")=="created"
                 admin.fee_policy(admin_token,scope,1,0,0)
+                if expire_review:
+                    from datetime import datetime,timezone
+                    short=new_id()
+                    end=datetime.fromtimestamp(now+2,tz=timezone.utc).isoformat(timespec="milliseconds").replace("+00:00","Z")
+                    assert admin.tier(admin_token,scope,short,pool,"Short synthetic tier",1000,"2027-01-01T00:00:00.000Z",end,"verified-attendee")=="created"
             attendee_trust=TrustPolicy("https://attendee.synthetic.invalid",ANDROID_AUDIENCE,"attendee")
             web_trust=TrustPolicy(attendee_trust.issuer,"lfc-reg-api","attendee")
             issuer=SyntheticAuthority(Config(profile="test"),attendee_trust,clock=clock)
@@ -99,7 +104,7 @@ def run_suite(candidate,staff,reg,*,interactive=False,cart_classes=None,reconnec
             signing=Ed25519PrivateKey.generate();rail=SyntheticRail(root/"rail",SecretValue(signing.private_bytes_raw()),profile="test")
             badge=Ed25519PrivateKey.generate();credential=BadgeCredential(SecretValue(badge.private_bytes_raw()),badge.public_key().public_bytes_raw(),profile="test")
             provider=RegistrationProvider(regroot,attendee_trust,Introspector(),staff_client,profile="test",clock=clock,rail=rail,settlement_key=signing.public_key().public_bytes_raw(),badge_credential=credential,client=ANDROID_CLIENT)
-            if cart_classes is not None and not refresh_review:
+            if cart_classes is not None and not refresh_review and not expire_review:
                 from unittest.mock import patch
                 original=provider.invoke
                 lost=set()
@@ -137,6 +142,21 @@ def run_suite(candidate,staff,reg,*,interactive=False,cart_classes=None,reconnec
                         if observation["receipts"]==2:return 503,{"code":"UNAVAILABLE"}
                     return result
                 cleanup.enter_context(patch.object(provider,"invoke",side_effect=review_reply))
+            if expire_review:
+                from unittest.mock import patch
+                original=provider.invoke
+                expiry_observation={"checkouts":0,"expired":0,"payments":0}
+                def expiry_reply(token,org,event,command,body):
+                    if command=="checkout":
+                        expiry_observation["checkouts"]+=1
+                        if expiry_observation["checkouts"]==1:fixture_offset[0]=2
+                    if command=="test-payment":expiry_observation["payments"]+=1
+                    result=original(token,org,event,command,body)
+                    if command=="reserve" and result[0]==200 and result[1].get("status")=="expired":
+                        expiry_observation["expired"]+=1
+                        if expiry_observation["expired"]==1:return 200,dict(result[1],total_minor=result[1]["total_minor"]+1)
+                    return result
+                cleanup.enter_context(patch.object(provider,"invoke",side_effect=expiry_reply))
             origin=serve(RegistrationServer(provider,tls,profile="test"))
             paths=[]
             for index,secret in enumerate((proof,other,web)):
@@ -156,6 +176,14 @@ def run_suite(candidate,staff,reg,*,interactive=False,cart_classes=None,reconnec
                 print("Press Enter to stop and remove the disposable fixture.",flush=True)
                 try:input()
                 except (EOFError,KeyboardInterrupt):pass
+                return 0
+            if expire_review:
+                subprocess.run(["java","-cp",str(cart_classes),"lfc.android.Round4ReservationExpiryTest",origin,org,event,str(cert),paths[0]],check=True,timeout=40)
+                assert expiry_observation=={"checkouts":3,"expired":2,"payments":0},expiry_observation
+                with LocalStore(StoreConfig(regroot,"LFC-Reg-System","test")) as store:
+                    assert store.connection.execute("SELECT count(*) FROM reg_orders").fetchone()==(1,)
+                    assert store.connection.execute("SELECT count(*) FROM ticket_holds").fetchone()==(2,)
+                    assert store.connection.execute("SELECT count(*) FROM payment_intents").fetchone()==(0,)
                 return 0
             if refresh_review:
                 subprocess.run(["java","-cp",str(cart_classes),"lfc.android.Round4CheckoutRefreshTest",origin,org,event,str(cert),paths[0]],check=True,timeout=40)

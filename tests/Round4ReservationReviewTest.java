@@ -26,6 +26,15 @@ public final class Round4ReservationReviewTest {
         denied("currency","EUR");denied("discount_minor",1100L);denied("total_minor",901L);
         denied("subtotal_minor",-1L);denied("expires_at","2027-02-30T08:05:00.000Z");
         denied("expires_at","2027-01-15T08:05:00+01:00");denied("expires_at",null);denied("extra",true);
-        System.out.println("11 reservation review cases passed");
+        Map<String,Object> expired=receipt();expired.put("status","expired");
+        AttendeeFlow.Reservation.verifyExpired(expired,r);
+        for(String key:new String[]{"reservation_id","expires_at","total_minor","status"}){
+            Map<String,Object> bad=new LinkedHashMap<>(expired);
+            bad.put(key,key.equals("reservation_id")?"00000000-0000-4000-8000-000000000002":
+                key.equals("expires_at")?"2027-01-15T08:06:00.000Z":key.equals("status")?"converted":901L);
+            try{AttendeeFlow.Reservation.verifyExpired(bad,r);throw new AssertionError("Unexpected expiry "+key);}
+            catch(IOException expected){/* No invalid expiry receipt can clear selection. */}
+        }
+        System.out.println("16 reservation review cases passed");
     }
 }

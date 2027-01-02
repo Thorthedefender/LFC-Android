@@ -71,6 +71,17 @@ public final class AttendeeFlow implements AutoCloseable {
             try{java.time.LocalDateTime.parse(expiresAt.substring(0,23));}
             catch(java.time.DateTimeException invalid){throw new IOException("Invalid reservation deadline");}
         }
+        static void verifyExpired(Map<?,?> current,Reservation prior)throws IOException{
+            if(prior==null||!"expired".equals(current.get("status")))throw new IOException("Owning expiry not confirmed");
+            // Use the exact same shape and amount/deadline validation as a hold.
+            // An expired response must not silently change immutable facts.
+            Map<Object,Object> copy=new java.util.LinkedHashMap<>(current);
+            copy.put("status","held");
+            Reservation observed=new Reservation(copy,prior.hold);
+            if(!prior.expiresAt.equals(observed.expiresAt)||prior.subtotal!=observed.subtotal||
+               prior.discount!=observed.discount||prior.total!=observed.total)
+                throw new IOException("Expiry receipt differs from reviewed reservation");
+        }
         public String reviewText(){
             return "Reservation "+hold+"\nReserved ticket amount: "+money(total)+
                 "\nProvider deadline (UTC): "+expiresAt+
@@ -126,6 +137,11 @@ public final class AttendeeFlow implements AutoCloseable {
     public static final class ExistingOrderException extends IOException {
         private static final long serialVersionUID=1L;
         public ExistingOrderException(){super("Resolve current owning order history before a new selection");}
+    }
+    /** Explicit checkout denial plus exact expired hold acknowledgement. */
+    public static final class ExpiredReservationException extends IOException {
+        private static final long serialVersionUID=1L;
+        public ExpiredReservationException(){super("Reservation expired before checkout; choose a current ticket");}
     }
     public static final class UnresolvedOrderException extends IOException {
         private static final long serialVersionUID=1L;
@@ -225,8 +241,17 @@ public final class AttendeeFlow implements AutoCloseable {
         if(a==null||a.stage<3||a.removing)throw new IOException("Reserve or resolve removal first");
         a.checkoutStarted=true;
         a.reviewCurrent=false;
-        if(a.stage==3){a.review=Review.checkout(client.checkout(a.cart,a.order),a.order,a.cart);a.stage=4;}
-        else a.review=Review.refreshed(client.receipt(a.order),a.review);
+        if(a.stage==3){
+            Map<String,Object> outcome=client.checkout(a.cart,a.order);
+            // Only explicit owning denial with no order may enter expiry
+            // reconciliation. An unknown checkout response retains all IDs.
+            if(outcome.size()==1&&"hold-unavailable".equals(outcome.get("state"))){
+                guard();
+                Reservation.verifyExpired(client.reserve(a.hold,a.tier,a.count,a.discount),a.reservation);
+                guard();attempt=null;throw new ExpiredReservationException();
+            }
+            a.review=Review.checkout(outcome,a.order,a.cart);a.stage=4;
+        }else a.review=Review.refreshed(client.receipt(a.order),a.review);
         guard();a.reviewCurrent=true;
         return a.review;
     }
